@@ -202,13 +202,13 @@ onMounted(load)
   margin: 0 0 6px;
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: #262b27;
 }
 .page-desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.7;
-  color: #7b8794;
+  color: #7c7c6f;
   max-width: 880px;
 }
 
@@ -225,15 +225,15 @@ onMounted(load)
 .teach-card {
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border: 1px solid #eef1f6;
+  background: #fdfbf5;
+  border: 1px solid #f0eadc;
   border-radius: 16px;
   padding: 16px 18px 12px;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
   transition: box-shadow 0.18s, border-color 0.18s;
 }
 .teach-card:hover {
-  border-color: #dfe6f5;
+  border-color: #e0d7c4;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
 }
 
@@ -243,26 +243,26 @@ onMounted(load)
   justify-content: space-between;
   gap: 10px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #f1f4f9;
+  border-bottom: 1px solid #f0eadc;
 }
 .tc-title {
   margin: 0;
   font-size: 16px;
   font-weight: 650;
-  color: #1f2d3d;
+  color: #262b27;
   line-height: 1.4;
 }
 .tc-sub {
   margin-top: 3px;
   font-size: 12.5px;
-  color: #7b8794;
+  color: #7c7c6f;
 }
 .tc-term {
   flex: 0 0 auto;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #f5f7ff;
-  color: #4338ca;
+  background: #f3ecdb;
+  color: #2f4a3f;
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -281,28 +281,28 @@ onMounted(load)
   align-items: baseline;
   gap: 8px;
   font-size: 13px;
-  color: #3f4a67;
+  color: #2f3a33;
   padding: 5px 10px;
-  background: #fafbfe;
+  background: #f6f1e5;
   border-radius: 9px;
 }
 .ts-day {
   flex: 0 0 auto;
   min-width: 34px;
   font-weight: 650;
-  color: #4338ca;
+  color: #2f4a3f;
 }
 .ts-time {
   flex: 0 0 auto;
   min-width: 44px;
-  color: #1f2d3d;
+  color: #262b27;
 }
 .ts-rest {
-  color: #8a93a8;
+  color: #8b8a7e;
   font-size: 12.5px;
 }
 .tc-slot.muted {
-  color: #a8b3c2;
+  color: #b3ab99;
   background: transparent;
   padding-left: 0;
 }
@@ -310,7 +310,7 @@ onMounted(load)
 .tc-foot {
   margin-top: auto;
   padding-top: 10px;
-  border-top: 1px dashed #f0f3f9;
+  border-top: 1px dashed #f0eadc;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -329,14 +329,14 @@ onMounted(load)
   border-radius: 50%;
   background: currentColor;
 }
-.pill.ok { color: #16a34a; }
-.pill.idle { color: #94a3b8; }
+.pill.ok { color: #4f7a5a; }
+.pill.idle { color: #8b8a7e; }
 
 /* 抽屉 */
 .class-info {
   margin-bottom: 14px;
   padding: 12px 14px;
-  background: #f8fafc;
+  background: #f6f1e5;
   border-radius: 12px;
 }
 .ci-row {
@@ -348,15 +348,15 @@ onMounted(load)
 }
 .ci-label {
   flex: 0 0 64px;
-  color: #94a3b8;
+  color: #8b8a7e;
   font-size: 12.5px;
 }
 .ci-value {
-  color: #1f2d3d;
+  color: #262b27;
   font-weight: 550;
 }
 .ci-note {
-  color: #94a3b8;
+  color: #8b8a7e;
   font-style: normal;
   font-weight: 400;
   font-size: 12px;
@@ -366,7 +366,7 @@ onMounted(load)
   letter-spacing: 2px;
   font-weight: 700;
   font-size: 16px;
-  color: #4f46e5;
+  color: #2f4a3f;
   margin-right: 6px;
 }
 .mono {

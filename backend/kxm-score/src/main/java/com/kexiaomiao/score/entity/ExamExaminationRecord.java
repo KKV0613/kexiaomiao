@@ -25,4 +25,10 @@ public class ExamExaminationRecord extends BaseAudit {
     private Integer inCorrectNumber;
     /** 0 未交卷 / 1 已交卷 */
     private Integer submitStatus;
+    /** R5-2 整卷批阅状态：0 已批完 / 1 有主观题待批 */
+    private Integer gradingStatus;
+    /** R5-2 客观题合计分 */
+    private Integer objectiveScore;
+    /** R5-2 主观题合计分（教师终评后回写） */
+    private Integer subjectiveScore;
 }

@@ -10,12 +10,15 @@ import java.util.List;
 public class RecordDetailVO {
 
     private Long recordId;
+    private Long examId;
     private String examName;
     private Integer score;
     private Integer totalScore;
     private Integer correctNumber;
     private Integer inCorrectNumber;
     private Integer submitStatus;
+    /** R5：成绩是否已对该生发布；false 时 score/correctNumber/rightAnswer 等均已脱敏为 null */
+    private Boolean scoreReleased;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private List<SubmitResultVO.Detail> answers;

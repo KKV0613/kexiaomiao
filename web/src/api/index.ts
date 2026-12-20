@@ -201,6 +201,11 @@ export function createPaper(data: any) {
   return request.post<never, { data: { code: number; data: number } }>('/exam/paper', data)
 }
 
+/** R5 补：编辑草稿（仅 status=0 可改） */
+export function updatePaper(id: number | string, data: any) {
+  return request.put<never, { data: { code: number } }>(`/exam/paper/${id}`, data)
+}
+
 /** R3 发布：草稿首次发布传 classIds + 开考/截止时间；已发布卷追加班级/延长截止（classIds 可空，endTime 只能延长） */
 export function publishPaper(
   id: number | string,
@@ -253,6 +258,85 @@ export function fetchAllRecords(params: { pageNum: number; pageSize: number; exa
 
 export function fetchAnswerStats() {
   return request.get<never, { data: { code: number; data: Record<string, number> } }>('/exam/answer/stats')
+}
+
+// ---------------------------------------------------------------- R5-3 阅卷与发布成绩
+
+export interface ScoreConsoleVO {
+  bindingId: number
+  examId: number
+  examName: string
+  courseId?: number
+  classId: number
+  className?: string
+  memberCount: number
+  submittedCount: number
+  pendingReviewCount: number
+  /** 0 待发布 / 1 已发布 */
+  scoreReleased: number
+  scoreReleaseTime?: string | null
+  startTime?: string | null
+  endTime?: string | null
+}
+
+/** 教师/管理员：成绩发布台（试卷 × 班级） */
+export function fetchScoreConsole() {
+  return request.get<never, { data: { code: number; data: ScoreConsoleVO[] } }>('/exam/answer/score-console')
+}
+
+/** 教师：终评一道主观题（评分 + 评语），返回刷新后的答卷详情 */
+export function gradeAnswer(data: { answerId: number; score: number; comment?: string }) {
+  return request.post<never, { data: { code: number; data: any } }>('/exam/answer/grade', data)
+}
+
+/** 发布成绩（试卷 × 班级；还有主观题没批完会被后端阻止） */
+export function releaseScore(data: { examId: number; classId: number }) {
+  return request.post<never, { data: { code: number } }>('/exam/answer/score-release', data)
+}
+
+/** 撤回成绩发布（回到待发布） */
+export function withdrawScore(data: { examId: number; classId: number }) {
+  return request.post<never, { data: { code: number } }>('/exam/answer/score-withdraw', data)
+}
+
+// ---------------------------------------------------------------- R5-4 班级成绩分析（按得分率口径）
+
+export interface ClassAnalysisVO {
+  examId: number
+  examName: string
+  classId: number
+  className?: string
+  scoreReleased: number
+  totalScore: number
+  memberCount: number
+  submittedCount: number
+  submitRate: number
+  avgScore: number
+  avgRate: number
+  maxScore: number
+  maxRate: number
+  minScore: number
+  minRate: number
+  passRate: number
+  excellentRate: number
+  buckets: { label: string; range: string; count: number; rate: number }[]
+  questions: {
+    no: number
+    subjectId: number
+    type: number
+    typeName: string
+    title: string
+    fullScore: number
+    avgScore: number
+    avgRate: number
+    correctRate?: number | null
+  }[]
+}
+
+export function fetchClassAnalysis(examId: number, classId: number) {
+  return request.get<never, { data: { code: number; data: ClassAnalysisVO } }>('/exam/answer/class-analysis', {
+    params: { examId, classId }
+  })
 }
 // ---------------------------------------------------------------- F4 课件与知识库
 // 口径：课件解析/切分/向量化由 Python AI 服务完成（Java 只发预签名 URL + 投递 RocketMQ），
@@ -357,6 +441,11 @@ export interface ClassVO {
   cohortName?: string
   teacherId?: number
   teacherName?: string
+  /** R5-3 到课册：应到（行政班人数）、还差几人、最近加入的学生 */
+  cohortTotal?: number | null
+  notJoinedCount?: number | null
+  lastJoinerName?: string | null
+  lastJoinedAt?: string | null
   createTime?: string
 }
 
@@ -376,6 +465,21 @@ export interface ClassMemberVO {
   name?: string
   identifier?: string
   joinedAt?: string
+}
+
+export interface ClassRosterVO {
+  classId: number
+  className: string
+  cohortName?: string
+  boundCohort: boolean
+  cohortTotal?: number | null
+  joined: ClassMemberVO[]
+  notJoined: ClassMemberVO[]
+}
+
+/** R5-3 班级名单（到课册）：已加入 + 未加入（行政班名单对比） */
+export function fetchClassRoster(classId: number | string) {
+  return request.get<never, { data: { code: number; data: ClassRosterVO } }>(`/course/class/${classId}/roster`)
 }
 
 export interface MessageVO {
@@ -499,6 +603,8 @@ export interface TeachingVO {
   slots?: TeachingSlot[]
   status: number
   classId?: number | null
+  /** R5-3 课表建议开班：本行政班应到学生数 */
+  cohortStudentCount?: number | null
   createTime?: string
 }
 

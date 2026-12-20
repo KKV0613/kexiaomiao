@@ -1,9 +1,10 @@
 <template>
-  <div class="page-card">
+  <div class="page-card paper-page">
+    <CatArt variant="peek" :size="72" class="title-cat" />
     <h2 class="page-title">试卷与考试</h2>
     <p class="page-desc">
       {{ userStore.isStudent
-        ? '这里只显示发布到你所在班级的试卷；在「开考时间 ~ 截止时间」内可以作答，到截止时间系统会自动收卷。'
+        ? '这里只显示发布到你所在班级的试卷；在「开考时间 ~ 截止时间」内点击「开始答题」后才能看到卷面，到截止时间系统会自动收卷。'
         : '新建试卷先存为草稿；「发布」时选择本人教学班并设置开考/截止时间，发布后学生才会看到。已发布的卷可以追加班级、延长截止或撤回（该班无人开考时）。' }}
     </p>
 
@@ -25,9 +26,23 @@
           {{ row.examDurationMinute > 0 ? `${row.examDurationMinute} 分钟` : '不限时' }}
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="100">
+      <el-table-column label="状态" width="110">
         <template #default="{ row }">
           <el-tag :type="stateTag(row).type" size="small">{{ stateTag(row).text }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="!userStore.isStudent" label="阅卷 / 成绩" width="120">
+        <template #default="{ row }">
+          <el-tag
+            v-if="scoreStateOf(row)"
+            :type="scoreStateOf(row)!.type"
+            size="small"
+            effect="plain"
+            style="cursor: pointer"
+            title="去「成绩」页的成绩发布台处理"
+            @click="router.push('/records')"
+          >{{ scoreStateOf(row)!.text }}</el-tag>
+          <span v-else class="muted">—</span>
         </template>
       </el-table-column>
       <el-table-column label="开考 ~ 截止" min-width="210">
@@ -38,17 +53,33 @@
           <span v-else class="muted">发布时设置</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" :width="userStore.isStudent ? 180 : 240" fixed="right">
+      <el-table-column label="操作" :width="userStore.isStudent ? 180 : 300" fixed="right">
         <template #default="{ row }">
-          <!-- 学生 -->
+          <!-- 学生：已交卷=已完成，不再出现「开始答题」；作答中可「继续答题」 -->
           <template v-if="userStore.isStudent">
-            <el-button link type="primary" :disabled="stateOf(row) !== 'running'" @click="preview(row)">卷面</el-button>
-            <el-button v-if="stateOf(row) === 'running'" link type="warning" @click="take(row)">开始答题</el-button>
-            <span v-else class="muted state-hint">{{ stateOf(row) === 'upcoming' ? '未到开考时间' : '已截止' }}</span>
+            <template v-if="row.myState === 1">
+              <el-button v-if="stateOf(row) === 'running'" link type="warning" @click="take(row)">继续答题</el-button>
+              <span v-else class="muted state-hint">已截止</span>
+            </template>
+            <template v-else-if="row.myState === 2">
+              <el-tag type="success" size="small" effect="plain">已完成</el-tag>
+              <el-button v-if="row.myScoreReleased" link type="primary" @click="router.push('/records')">查看成绩</el-button>
+              <el-button
+                v-else-if="(!row.maxExamCnt || row.maxExamCnt === 0) && stateOf(row) === 'running'"
+                link
+                type="primary"
+                @click="take(row)"
+              >再答一次</el-button>
+            </template>
+            <template v-else>
+              <el-button v-if="stateOf(row) === 'running'" link type="warning" @click="take(row)">开始答题</el-button>
+              <span v-else class="muted state-hint">{{ stateOf(row) === 'upcoming' ? '未到开考时间' : '已截止' }}</span>
+            </template>
           </template>
           <!-- 教师 / 管理员 -->
           <template v-else>
             <el-button link type="primary" @click="preview(row)">卷面</el-button>
+            <el-button v-if="row.status !== 1" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button
               v-if="row.status === 1"
               link
@@ -110,8 +141,8 @@
       </div>
     </el-drawer>
 
-    <!-- 新建试卷（只落草稿） -->
-    <el-dialog v-model="dialog" title="新建试卷（保存为草稿）" width="640px">
+    <!-- 新建 / 编辑草稿 -->
+    <el-dialog v-model="dialog" :title="dialogTitle" width="640px">
       <el-form :model="form" label-width="96px">
         <el-form-item label="试卷名" required>
           <el-input v-model="form.examinationName" placeholder="例如：数据库原理 期中测试" maxlength="100" />
@@ -155,11 +186,13 @@
         type="info"
         :closable="false"
         show-icon
-        title="保存后是草稿，学生看不到；请到列表点「发布」选择教学班并设置开考 / 截止时间。"
+        :title="editingId
+          ? '保存后仍是草稿，学生看不到；改好后再去列表点「发布」选择教学班并设置开考 / 截止时间。'
+          : '保存后是草稿，学生看不到；请到列表点「发布」选择教学班并设置开考 / 截止时间。'"
       />
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="onCreate">保存为草稿</el-button>
+        <el-button type="primary" :loading="saving" @click="onSave">{{ editingId ? '保存修改' : '保存为草稿' }}</el-button>
       </template>
     </el-dialog>
 
@@ -170,6 +203,11 @@
       width="600px"
     >
       <template v-if="pubPaper">
+        <div class="pub-scope">
+          <span class="pub-scope-label">所属课程</span>
+          <strong class="pub-scope-course">{{ courseNameOf(pubPaper.courseId) }}</strong>
+          <span class="pub-scope-note">仅列出这门课下开设的教学班（班级 · 所教课程）</span>
+        </div>
         <!-- 已发布：已发班级 + 撤回 -->
         <div v-if="pubPaper.status === 1" class="bound-box">
           <div class="bound-title">已发布班级</div>
@@ -246,9 +284,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import {
   createPaper, deletePaper, fetchClasses, fetchCourses, fetchPaper, fetchPaperBindings, fetchPapers,
-  fetchSubjects, publishPaper, recallPaper, type ClassVO, type QuestionVO
+  fetchSubjects, fetchScoreConsole, publishPaper, recallPaper, updatePaper,
+  type ClassVO, type QuestionVO, type ScoreConsoleVO
 } from '@/api'
 import { useUserStore } from '@/stores/user'
+import CatArt from '@/components/CatArt.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -260,6 +300,8 @@ const pageSize = ref(10)
 const keyword = ref('')
 const loading = ref(false)
 const dialog = ref(false)
+const editingId = ref<number | null>(null)
+const dialogTitle = computed(() => (editingId.value ? '编辑草稿试卷' : '新建试卷（保存为草稿）'))
 const drawer = ref(false)
 const saving = ref(false)
 const paper = ref<any>(null)
@@ -276,7 +318,8 @@ const form = reactive<any>({
   courseId: undefined as number | undefined,
   durationMinute: 60,
   gradeMode: 0,
-  randomCount: 5
+  randomCount: 5,
+  maxExamCnt: 1
 })
 
 // 发布 / 调整发布
@@ -332,6 +375,11 @@ function stateOf(row: any): 'draft' | 'upcoming' | 'running' | 'ended' {
 }
 
 function stateTag(row: any): { text: string; type: 'info' | 'warning' | 'success' | 'danger' } {
+  // 学生端：后端回填了「我的作答状态」——作答中显示 作答中，已交卷显示 已完成
+  if (userStore.isStudent) {
+    if (row?.myState === 1) return { text: '作答中', type: 'warning' }
+    if (row?.myState === 2) return { text: '已完成', type: 'success' }
+  }
   switch (stateOf(row)) {
     case 'draft':
       return { text: '草稿', type: 'info' }
@@ -341,6 +389,39 @@ function stateTag(row: any): { text: string; type: 'info' | 'warning' | 'success
       return { text: '进行中', type: 'success' }
     default:
       return { text: '已截止', type: 'danger' }
+  }
+}
+
+/** 教师/管理员：按成绩发布台汇总这张卷的进度（待批改 > 待发布 > 已发布）；没有绑定班级则为 null */
+const scoreMap = ref<Record<number, { pending: number; unreleased: number; released: number; total: number; submitted: number }>>({})
+function scoreStateOf(row: any): { text: string; type: 'info' | 'warning' | 'success' | 'danger' } | null {
+  const s = scoreMap.value[row?.id]
+  if (!s || s.total === 0) return null
+  if (s.pending > 0) return { text: `待批改 ${s.pending}`, type: 'warning' }
+  if (s.unreleased > 0) return s.submitted > 0 ? { text: '待发布', type: 'danger' } : { text: '暂无交卷', type: 'info' }
+  return { text: '已发布', type: 'success' }
+}
+
+async function loadScoreConsole() {
+  if (userStore.isStudent) {
+    scoreMap.value = {}
+    return
+  }
+  try {
+    const res = await fetchScoreConsole()
+    const list: ScoreConsoleVO[] = res.data.data || []
+    const map: Record<number, { pending: number; unreleased: number; released: number; total: number; submitted: number }> = {}
+    for (const b of list) {
+      const m = (map[b.examId] ||= { pending: 0, unreleased: 0, released: 0, total: 0, submitted: 0 })
+      m.total++
+      m.submitted += b.submittedCount || 0
+      m.pending += b.pendingReviewCount || 0
+      if (b.scoreReleased === 1) m.released++
+      else m.unreleased++
+    }
+    scoreMap.value = map
+  } catch {
+    scoreMap.value = {}
   }
 }
 
@@ -367,6 +448,7 @@ async function reload() {
   } finally {
     loading.value = false
   }
+  loadScoreConsole()
 }
 
 function onPage(p: number) {
@@ -409,24 +491,64 @@ async function onDelete(row: any) {
   }
 }
 
+/** 手动选题池：包含全部题型（0 单选 / 1 简答 / 2 判断 / 3 多选 / 4 填空），每类最多 100 题 */
+async function ensurePool() {
+  if (pool.value.length) return
+  try {
+    const types = [0, 1, 2, 3, 4]
+    const results = await Promise.all(
+      types.map((t) => fetchSubjects({ type: t, pageNum: 1, pageSize: 100 }).catch(() => null))
+    )
+    pool.value = results.flatMap((res: any) => res?.data?.data?.list || [])
+  } catch {
+    pool.value = []
+  }
+}
+
 async function openCreate() {
+  editingId.value = null
   form.examinationName = ''
   form.courseId = undefined
   form.durationMinute = 60
   form.gradeMode = 0
   form.randomCount = 5
+  form.maxExamCnt = 1
   mode.value = 'random'
   picked.value = []
-  if (!pool.value.length) {
-    try {
-      const res = await fetchSubjects({ type: 0, pageNum: 1, pageSize: 100 })
-      pool.value = res.data.data.list || []
-    } catch {
-      pool.value = []
-    }
-  }
+  await ensurePool()
   await loadCourses()
   dialog.value = true
+}
+
+/** R5 补：编辑草稿——回显原卷面（手动选题池补齐卷面里已选但不在前 100 题里的题目，保证回显不丢题） */
+async function openEdit(row: any) {
+  try {
+    const res = await fetchPaper(row.id)
+    const p = res.data.data
+    await ensurePool()
+    await loadCourses()
+    const qs = p?.questions || []
+    const keys = qs.map((q: any) => `${q.type}-${q.id}`)
+    const existing = new Set(pool.value.map((x) => `${x.type}-${x.id}`))
+    for (const q of qs) {
+      const k = `${q.type}-${q.id}`
+      if (!existing.has(k)) {
+        pool.value.push(q)
+      }
+    }
+    editingId.value = row.id
+    form.examinationName = p.examinationName || ''
+    form.courseId = p.courseId
+    form.durationMinute = p.durationMinute ?? 60
+    form.gradeMode = p.gradeMode ?? 0
+    form.randomCount = 5
+    form.maxExamCnt = p.maxExamCnt ?? 1
+    mode.value = 'manual'
+    picked.value = keys
+    dialog.value = true
+  } catch {
+    /* 拦截器已提示 */
+  }
 }
 
 async function openPublish(row: any) {
@@ -517,7 +639,7 @@ async function onRecall(b: any) {
   }
 }
 
-async function onCreate() {
+async function onSave() {
   if (!form.examinationName) {
     ElMessage.warning('请填试卷名')
     return
@@ -526,12 +648,17 @@ async function onCreate() {
     ElMessage.warning('请选择所属课程')
     return
   }
+  if (mode.value === 'manual' && !pickedSubjects.value.length) {
+    ElMessage.warning('请至少选一道题')
+    return
+  }
   saving.value = true
   try {
     const payload: any = {
       examinationName: form.examinationName,
       durationMinute: form.durationMinute,
       gradeMode: form.gradeMode,
+      maxExamCnt: form.maxExamCnt,
       status: 0,
       type: 0,
       courseId: form.courseId
@@ -539,14 +666,15 @@ async function onCreate() {
     if (mode.value === 'random') {
       payload.randomCount = form.randomCount
     } else {
-      if (!pickedSubjects.value.length) {
-        ElMessage.warning('请至少选一道题')
-        return
-      }
       payload.subjects = pickedSubjects.value
     }
-    await createPaper(payload)
-    ElMessage.success('已保存为草稿，可到列表点「发布」')
+    if (editingId.value) {
+      await updatePaper(editingId.value, payload)
+      ElMessage.success('已保存修改（仍是草稿）')
+    } else {
+      await createPaper(payload)
+      ElMessage.success('已保存为草稿，可到列表点「发布」')
+    }
     dialog.value = false
     reload()
   } catch {
@@ -570,6 +698,54 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.paper-page {
+  position: relative;
+}
+
+.title-cat {
+  position: absolute;
+  top: 14px;
+  right: 22px;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.pub-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 9px 13px;
+  background: #f3ecdb;
+  border: 1px dashed #d8c8a8;
+  border-radius: 7px;
+  font-family: var(--kx-serif);
+}
+
+.pub-scope-label {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: #7a3038;
+  border: 1px solid rgba(122, 48, 56, 0.45);
+  border-radius: 3px;
+  padding: 0 6px;
+  line-height: 1.6;
+}
+
+.pub-scope-course {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #2f4a3f;
+}
+
+.pub-scope-note {
+  font-size: 12px;
+  color: #7c7c6f;
+  letter-spacing: 0.02em;
+}
+
 .toolbar {
   display: flex;
   gap: 10px;
@@ -577,12 +753,12 @@ onUnmounted(() => {
 }
 
 .time-text {
-  color: #334155;
+  color: #43483f;
   font-size: 13px;
 }
 
 .muted {
-  color: #94a3b8;
+  color: #8b8a7e;
   font-size: 12px;
 }
 
@@ -592,19 +768,19 @@ onUnmounted(() => {
 
 .tip {
   margin-left: 8px;
-  color: #64748b;
+  color: #64685e;
   font-size: 12px;
 }
 
 .tip-block {
   margin-top: 4px;
-  color: #64748b;
+  color: #64685e;
   font-size: 12px;
   line-height: 1.5;
 }
 
 .pc-empty {
-  color: #64748b;
+  color: #64685e;
   margin: 4px 0;
   line-height: 1.7;
 }
@@ -623,13 +799,13 @@ onUnmounted(() => {
 }
 
 .cls-meta {
-  color: #64748b;
+  color: #64685e;
   font-size: 12px;
 }
 
 .bound-box {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #f6f1e5;
+  border: 1px solid #e0d7c4;
   border-radius: 10px;
   padding: 10px 14px;
   margin-bottom: 14px;
@@ -638,7 +814,7 @@ onUnmounted(() => {
 .bound-title {
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
+  color: #43483f;
   margin-bottom: 6px;
 }
 
@@ -652,16 +828,16 @@ onUnmounted(() => {
 
 .bound-name {
   flex: 1;
-  color: #1f2937;
+  color: #262b27;
 }
 
 .bound-time {
-  color: #94a3b8;
+  color: #8b8a7e;
   font-size: 12px;
 }
 
 .qitem {
-  border-bottom: 1px dashed #e2e8f0;
+  border-bottom: 1px dashed #e0d7c4;
   padding: 12px 0;
 }
 
@@ -681,13 +857,13 @@ onUnmounted(() => {
 }
 
 .score {
-  color: #6366f1;
+  color: #2f4a3f;
   font-size: 12px;
 }
 
 .opts {
   margin: 8px 0 6px 26px;
-  color: #334155;
+  color: #43483f;
 }
 
 .opt {
@@ -711,7 +887,7 @@ onUnmounted(() => {
 }
 
 .analysis {
-  color: #64748b;
+  color: #64685e;
   font-size: 12px;
 }
 </style>

@@ -67,16 +67,54 @@ public class AnswerController {
     }
 
     @GetMapping("/stats")
+    @RequireRoles({"role_teacher", "role_student"})
     public Result<Map<String, Object>> stats() {
         return Result.ok(answerService.stats());
     }
 
-    /** 成绩管理（教师/管理员）：分页查看所有人的交卷记录 */
+    /** 成绩管理（仅教师）：分页查看交卷记录 */
     @GetMapping("/records")
-    @RequireRoles({"role_admin", "role_teacher"})
+    @RequireRoles({"role_teacher"})
     public Result<PageResult<RecordVO>> allRecords(@RequestParam(defaultValue = "1") long pageNum,
                                                    @RequestParam(defaultValue = "10") long pageSize,
                                                    @RequestParam(required = false) Long examId) {
         return Result.ok(answerService.pageAllRecords(pageNum, pageSize, examId));
+    }
+
+    /** R5-3 成绩发布台（教师/管理员）：按试卷×班级列出已交卷数、待复核数、发布状态 */
+    @GetMapping("/score-console")
+    @RequireRoles({"role_teacher"})
+    public Result<List<ScoreConsoleVO>> scoreConsole() {
+        return Result.ok(answerService.scoreConsole());
+    }
+
+    /** R5-4 班级成绩分析（仅教师）：按试卷×班级，分数段与各题均按得分率口径 */
+    @GetMapping("/class-analysis")
+    @RequireRoles({"role_teacher"})
+    public Result<ClassAnalysisVO> classAnalysis(@RequestParam Long examId, @RequestParam Long classId) {
+        return Result.ok(answerService.classAnalysis(examId, classId));
+    }
+
+    /** R5-3 教师终评一道主观题（评分 + 教师评语），返回刷新后的答卷详情 */
+    @PostMapping("/grade")
+    @RequireRoles({"role_teacher"})
+    public Result<RecordDetailVO> grade(@RequestBody GradeRequest request) {
+        return Result.ok(answerService.grade(request));
+    }
+
+    /** R5-3 发布成绩（按试卷×班级；未批完主观题会阻止并提示剩余份数） */
+    @PostMapping("/score-release")
+    @RequireRoles({"role_teacher"})
+    public Result<Void> releaseScore(@RequestBody ScoreReleaseRequest request) {
+        answerService.releaseScore(request, true);
+        return Result.ok();
+    }
+
+    /** R5-3 撤回成绩发布（回到待发布，学生端立即隐藏） */
+    @PostMapping("/score-withdraw")
+    @RequireRoles({"role_teacher"})
+    public Result<Void> withdrawScore(@RequestBody ScoreReleaseRequest request) {
+        answerService.releaseScore(request, false);
+        return Result.ok();
     }
 }

@@ -18,6 +18,6 @@ public class StartExamVO {
     private LocalDateTime startTime;
     private LocalDateTime deadline;
     private List<QuestionVO> questions;
-    /** subjectId -> 已填答案 */
-    private Map<Long, String> savedAnswers;
+    /** "{type}-{subjectId}" -> 已填答案（五张题库表 id 各自自增，必须带题型才不会串题） */
+    private Map<String, String> savedAnswers;
 }

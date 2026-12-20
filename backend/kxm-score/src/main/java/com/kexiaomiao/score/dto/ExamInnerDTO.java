@@ -19,6 +19,8 @@ public class ExamInnerDTO {
     private Integer maxExamCnt;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    /** R5-2：阅卷方式 0 人工阅 / 1 AI 辅助（与 kxm-exam 的 ExamInnerDTO 字段名对齐） */
+    private Integer gradeMode;
     private List<SubjectLink> subjects;
 
     @Data

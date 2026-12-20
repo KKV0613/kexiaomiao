@@ -48,6 +48,15 @@ public class InnerExamController {
         return Result.ok(paperService.isVisibleToStudent(exam, userId));
     }
 
+    /**
+     * R5 成绩是否已对该生发布：该生所在班级的绑定里有 score_released=1。
+     * kxm-score 的提交响应 / 我的成绩 / 复盘 / 统计用它做脱敏（未发布不返回分数与正确答案）。
+     */
+    @GetMapping("/{id}/score-released")
+    public Result<Boolean> scoreReleased(@PathVariable Long id, @RequestParam Long userId) {
+        return Result.ok(paperService.scoreReleasedTo(id, userId));
+    }
+
     /** 批量取（成绩列表要显示每份答卷对应的试卷名，避免 N+1 次 Feign 调用） */
     @PostMapping("/batch")
     public Result<List<ExamInnerDTO>> batch(@RequestBody List<Long> ids) {
@@ -59,6 +68,14 @@ public class InnerExamController {
             list.add(toDTO(exam));
         }
         return Result.ok(list);
+    }
+
+    /** R5-3 成绩发布台：教师看自己教的班级绑定，管理员看全部（kxm-score 补交卷数/待批改数） */
+    @GetMapping("/score-console")
+    public Result<List<com.kexiaomiao.exam.dto.ScoreConsoleBindingVO>> scoreConsole(
+            @RequestParam("teacherId") Long teacherId,
+            @RequestParam(value = "admin", defaultValue = "false") boolean admin) {
+        return Result.ok(paperService.scoreConsole(teacherId, admin));
     }
 
     /** 题目是否被任意未删除试卷（草稿/已发布）引用：题库服务改/删题目前的保护检查 */
@@ -91,6 +108,7 @@ public class InnerExamController {
         dto.setMaxExamCnt(exam.getMaxExamCnt());
         dto.setStartTime(exam.getStartTime());
         dto.setEndTime(exam.getEndTime());
+        dto.setGradeMode(exam.getGradeMode());
 
         List<ExamInnerDTO.SubjectLink> links = new ArrayList<>();
         for (ExamExaminationSubject link : examSubjectMapper.selectList(

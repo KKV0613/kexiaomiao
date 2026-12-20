@@ -20,5 +20,7 @@ public class TeachingVO {
     private List<TeachingSlot> slots;
     private Integer status;
     private Long classId;
+    /** R5-3 课表建议开班：本行政班应到学生数（mine 接口回填） */
+    private Integer cohortStudentCount;
     private LocalDateTime createTime;
 }

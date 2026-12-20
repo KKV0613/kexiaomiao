@@ -76,10 +76,10 @@ def build_chat_model(profile: dict[str, Any], temperature: float = 0.3,
         client_kwargs["proxy"] = settings.llm_proxy
     async_client = DefaultAsyncHttpxClient(**client_kwargs)
     extra_body: dict[str, Any] | None = None
-    if not str(profile.get("provider", "")).startswith("cloud"):
-        # 本机 qwen3:4b 是思考型模型：默认会先长篇“思考”(reasoning) 再出正文，CPU 上 1024 token 要 170s+
-        # 且思考占满预算时 content 为空。Ollama 的 OpenAI 兼容层认 reasoning_effort=none → 把思考并回正文
-        # 并在 local_timeout 内产出答案；云端 glm-4-flash 非思考模型，无需该参数。
+    if not str(profile.get("provider", "")).startswith("cloud") and profile.get("base_url"):
+        # 本机模型（Ollama 的 qwen3:4b / LM Studio 的 gemma-4-e4b-it、deepseek-r1 等）多为思考型模型：
+        # 默认会先长篇“思考”(reasoning) 再出正文，既慢又可能把 max_tokens 耗光导致正文为空。
+        # 实测 Ollama 与 LM Studio(127.0.0.1:1234) 的 OpenAI 兼容层都支持 reasoning_effort=none 关闭思考。
         extra_body = {"reasoning_effort": "none"}
     return ChatOpenAI(
         model=profile["model"],

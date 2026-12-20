@@ -332,8 +332,9 @@ try {
     T 'E2 用编辑后的题组卷：卷面（教师含答案）显示新题干/答案 C/新选项' ($pChainId -gt 0 -and (OkBiz $pdChain) -and @($pdChain.Data.questions).Count -eq 1 -and @($pdChain.Data.questions)[0].subjectName -eq 'P1Q-链路-改后' -and @($pdChain.Data.questions)[0].answer -eq 'C' -and @($pdChain.Data.questions)[0].options[2].optionContent -eq '新丙') "paper=$pChainId q=$(@($pdChain.Data.questions).Count)"
     $pubChain = Req 'POST' "$gw/exam/paper/$pChainId/publish" @{} $teacher
     $pdStu = Req 'GET' "$gw/exam/paper/$pChainId" $null $student
-    $leak = @($pdStu.Data.questions | Where-Object { $_.answer -or $_.analysis }).Count
-    T 'E3 学生卷面仍不泄露答案/解析' ((OkBiz $pdStu) -and $leak -eq 0) "leak=$leak"
+    $stChain = Req 'POST' "$gw/exam/answer/start/$pChainId" $null $student
+    $leak = @($stChain.Data.questions | Where-Object { $_.answer -or $_.analysis }).Count
+    T 'E3 学生不能直接预览卷面（403）；开始作答拿到的卷面不泄露答案/解析' (($pdStu.Code -eq 403) -and (OkBiz $stChain) -and $leak -eq 0) "preview=$($pdStu.Code) start=$($stChain.Code) leak=$leak"
 
     # 清理 E 段
     if ($pChainId -gt 0) { Req 'DELETE' "$gw/exam/paper/$pChainId" $null $teacher | Out-Null }

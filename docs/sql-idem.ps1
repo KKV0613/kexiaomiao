@@ -1,4 +1,4 @@
-# P1-5 SQL idempotency acceptance (runs ONLY against temporary databases kxm_idem_*)
+﻿# P1-5 SQL idempotency acceptance (runs ONLY against temporary databases kxm_idem_*)
 $ErrorActionPreference = 'Stop'
 if (Test-Path variable:PSNativeCommandUseErrorActionPreference) { $PSNativeCommandUseErrorActionPreference = $false }
 
@@ -128,8 +128,8 @@ try {
     Check "column subject_type exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_subject' AND COLUMN_NAME='subject_type'") -eq 1)
     Check "column active_key exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_record' AND COLUMN_NAME='active_key'") -eq 1)
     Check "index uk_active_user_exam exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_record' AND INDEX_NAME='uk_active_user_exam'") -eq 1)
-    Check "index uk_record_sub exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub'") -eq 1)
-    Check "index uk_record_sub_type absent" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub_type'") -eq 0)
+    Check "index uk_record_sub_type exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub_type'") -eq 1)
+    Check "index uk_record_sub absent" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub'") -eq 0)
     Check "index idx_record_sub_id absent" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='idx_record_sub_id'") -eq 0)
     $ai = OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND COLUMN_NAME='id' AND EXTRA LIKE '%auto_increment%' AND TABLE_NAME IN ('exam_pictures','exam_subject_choices','exam_subject_fill_blank','exam_subject_judgement','exam_subject_material','exam_subject_short_answer')"
     $ais = OneInt 'kxm_idem_system' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_system' AND COLUMN_NAME='id' AND EXTRA LIKE '%auto_increment%' AND TABLE_NAME IN ('sys_feedback','sys_news','sys_student')"
@@ -144,7 +144,7 @@ try {
     Check "init#4 marker still present" ((OneInt 'kxm_idem_system' "SELECT COUNT(*) FROM sys_role WHERE id=9999") -eq 1)
     Check "init#4 column subject_type still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_subject' AND COLUMN_NAME='subject_type'") -eq 1)
     Check "init#4 column active_key still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_record' AND COLUMN_NAME='active_key'") -eq 1)
-    Check "init#4 index uk_record_sub still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub'") -eq 1)
+    Check "init#4 index uk_record_sub_type still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub_type'") -eq 1)
     foreach ($d in $dbs) {
         $now = DbRows $d
         Check "init#4 rows unchanged in $d" ($now -eq $cp1[$d]) "before=$($cp1[$d]) after=$now"
@@ -160,17 +160,19 @@ try {
         Check "patch#3 rows unchanged in $d" ($now -eq $cp1[$d]) "before=$($cp1[$d]) after=$now"
     }
     Check "patch#3 marker still present" ((OneInt 'kxm_idem_system' "SELECT COUNT(*) FROM sys_role WHERE id=9999") -eq 1)
-    Check "patch#3 index uk_record_sub still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub'") -eq 1)
-    Check "patch#3 index uk_record_sub_type still absent" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub_type'") -eq 0)
+    Check "patch#3 index uk_record_sub_type still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub_type'") -eq 1)
+    Check "patch#3 index uk_record_sub still absent" ((OneInt 'kxm_idem_exam' "SELECT COUNT(DISTINCT INDEX_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_answer' AND INDEX_NAME='uk_record_sub'") -eq 0)
     Check "patch#3 column subject_type still exists" ((OneInt 'kxm_idem_exam' "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='kxm_idem_exam' AND TABLE_NAME='exam_examination_subject' AND COLUMN_NAME='subject_type'") -eq 1)
 
-    # 9) uniqueness behavior: duplicate (exam_record_id, subject_id) must fail, different subject succeeds
+    # 9) uniqueness behavior: identity is (exam_record_id, subject_id, type)
     $ins1 = Mq 'kxm_idem_exam' "INSERT INTO exam_answer (exam_record_id, subject_id, type, creator, tenant_code) VALUES (999999, 888888, 0, 'idem', 'gitee')"
-    $ins2 = Mq 'kxm_idem_exam' "INSERT INTO exam_answer (exam_record_id, subject_id, type, creator, tenant_code) VALUES (999999, 888888, 1, 'idem', 'gitee')"
+    $ins2 = Mq 'kxm_idem_exam' "INSERT INTO exam_answer (exam_record_id, subject_id, type, creator, tenant_code) VALUES (999999, 888888, 0, 'idem', 'gitee')"
+    $ins2b = Mq 'kxm_idem_exam' "INSERT INTO exam_answer (exam_record_id, subject_id, type, creator, tenant_code) VALUES (999999, 888888, 1, 'idem', 'gitee')"
     $ins3 = Mq 'kxm_idem_exam' "INSERT INTO exam_answer (exam_record_id, subject_id, type, creator, tenant_code) VALUES (999999, 888889, 0, 'idem', 'gitee')"
-    Check "uk_record_sub: first answer insert ok" ($ins1.code -eq 0) $ins1.out
-    Check "uk_record_sub: duplicate same subject rejected (even different type)" (($ins2.code -ne 0) -and ($ins2.out -match 'Duplicate')) "exit=$($ins2.code) out=$($ins2.out)"
-    Check "uk_record_sub: different subject insert ok" ($ins3.code -eq 0) $ins3.out
+    Check "uk_record_sub_type: first answer insert ok" ($ins1.code -eq 0) $ins1.out
+    Check "uk_record_sub_type: duplicate same subject+type rejected" (($ins2.code -ne 0) -and ($ins2.out -match 'Duplicate')) "exit=$($ins2.code) out=$($ins2.out)"
+    Check "uk_record_sub_type: same subject different type allowed" ($ins2b.code -eq 0) $ins2b.out
+    Check "uk_record_sub_type: different subject insert ok" ($ins3.code -eq 0) $ins3.out
 }
 finally {
     Cleanup

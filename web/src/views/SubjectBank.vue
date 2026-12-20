@@ -336,25 +336,25 @@ onMounted(async () => {
 }
 
 .stat {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #f6f1e5;
+  border: 1px solid #e0d7c4;
   border-radius: 10px;
   padding: 12px 14px;
 }
 
 .stat.total {
-  background: linear-gradient(135deg, #eef2ff, #ecfeff);
+  background: linear-gradient(135deg, #e6ebe8, #f3ecdb);
 }
 
 .num {
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: #262b27;
 }
 
 .lbl {
   font-size: 12px;
-  color: #64748b;
+  color: #64685e;
 }
 
 .toolbar {
@@ -367,11 +367,11 @@ onMounted(async () => {
 
 .stem {
   line-height: 1.5;
-  color: #1f2937;
+  color: #262b27;
 }
 
 .muted {
-  color: #94a3b8;
+  color: #8b8a7e;
   font-size: 12px;
 }
 </style>

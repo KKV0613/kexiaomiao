@@ -1069,14 +1069,14 @@ onMounted(() => {
   margin: 0 0 6px;
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: #262b27;
   letter-spacing: 0.2px;
 }
 .page-desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.7;
-  color: #7b8794;
+  color: #7c7c6f;
   max-width: 860px;
 }
 
@@ -1087,8 +1087,8 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 .stat {
-  background: #fff;
-  border: 1px solid #eef1f6;
+  background: #fdfbf5;
+  border: 1px solid #f0eadc;
   border-radius: 14px;
   padding: 14px 16px;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
@@ -1096,13 +1096,13 @@ onMounted(() => {
 .stat-value {
   font-size: 24px;
   font-weight: 700;
-  color: #1f2d3d;
+  color: #262b27;
   line-height: 1.2;
 }
 .stat-label {
   margin-top: 4px;
   font-size: 12px;
-  color: #94a3b8;
+  color: #8b8a7e;
 }
 
 .edu-tabs :deep(.el-tabs__header) {
@@ -1128,16 +1128,16 @@ onMounted(() => {
 .w-240 { width: 240px; }
 .hint {
   font-size: 12px;
-  color: #94a3b8;
+  color: #8b8a7e;
 }
 .tip {
   margin: 0 0 12px;
   padding: 8px 12px;
-  background: #f6f8ff;
-  border: 1px solid #e6eaff;
+  background: #f3ecdb;
+  border: 1px solid #e6ebe8;
   border-radius: 10px;
   font-size: 12.5px;
-  color: #5b6b8c;
+  color: #5f645b;
   line-height: 1.7;
 }
 
@@ -1152,15 +1152,15 @@ onMounted(() => {
   grid-column: 1 / -1;
 }
 .cohort-card {
-  background: #fff;
-  border: 1px solid #eef1f6;
+  background: #fdfbf5;
+  border: 1px solid #f0eadc;
   border-radius: 14px;
   padding: 14px 16px 8px;
   cursor: pointer;
   transition: box-shadow 0.18s, transform 0.18s, border-color 0.18s;
 }
 .cohort-card:hover {
-  border-color: #c7d2fe;
+  border-color: #c9b48c;
   box-shadow: 0 10px 26px rgba(79, 70, 229, 0.1);
   transform: translateY(-1px);
 }
@@ -1173,26 +1173,26 @@ onMounted(() => {
 .cc-name {
   font-size: 15px;
   font-weight: 650;
-  color: #1f2d3d;
+  color: #262b27;
 }
 .cc-meta {
   margin-top: 8px;
   font-size: 12.5px;
-  color: #6b7a90;
+  color: #7c7c6f;
 }
 .cc-meta .dot {
   margin: 0 6px;
-  color: #cbd5e1;
+  color: #e0d7c4;
 }
 .cc-college {
   margin-top: 2px;
   font-size: 12px;
-  color: #9aa7b8;
+  color: #8b8a7e;
 }
 .cc-actions {
   margin-top: 10px;
   padding-top: 6px;
-  border-top: 1px dashed #eef1f6;
+  border-top: 1px dashed #f0eadc;
   display: flex;
   justify-content: flex-end;
 }
@@ -1200,13 +1200,13 @@ onMounted(() => {
 /* 表格内两级信息 */
 .cell-main {
   font-size: 13.5px;
-  color: #1f2d3d;
+  color: #262b27;
   font-weight: 550;
 }
 .cell-sub {
   margin-top: 2px;
   font-size: 12px;
-  color: #94a3b8;
+  color: #8b8a7e;
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1214,7 +1214,7 @@ onMounted(() => {
   letter-spacing: 0.4px;
 }
 .muted {
-  color: #a8b3c2;
+  color: #b3ab99;
   font-size: 12.5px;
 }
 
@@ -1232,9 +1232,9 @@ onMounted(() => {
   border-radius: 50%;
   background: currentColor;
 }
-.state.on { color: #16a34a; }
-.state.off { color: #dc2626; }
-.state.idle { color: #94a3b8; }
+.state.on { color: #4f7a5a; }
+.state.off { color: #8f3b3b; }
+.state.idle { color: #8b8a7e; }
 
 /* 时间段 chip */
 .slot-list {
@@ -1248,17 +1248,17 @@ onMounted(() => {
   gap: 4px;
   padding: 3px 9px;
   border-radius: 999px;
-  background: #f5f7ff;
-  border: 1px solid #e6eaff;
+  background: #f3ecdb;
+  border: 1px solid #e6ebe8;
   font-size: 12px;
-  color: #3f4a67;
+  color: #2f3a33;
 }
 .slot-chip b {
   font-weight: 650;
-  color: #4338ca;
+  color: #2f4a3f;
 }
 .slot-sub {
-  color: #8a93a8;
+  color: #8b8a7e;
   margin-left: 2px;
 }
 
@@ -1274,17 +1274,17 @@ onMounted(() => {
   gap: 8px 16px;
   padding: 12px 14px;
   margin-bottom: 12px;
-  background: #f8fafc;
+  background: #f6f1e5;
   border-radius: 12px;
 }
 .dh-item {
   font-size: 13px;
-  color: #4b5563;
+  color: #4b544c;
 }
 .dh-label {
   display: inline-block;
   width: 44px;
-  color: #94a3b8;
+  color: #8b8a7e;
   font-size: 12px;
 }
 
@@ -1306,15 +1306,15 @@ onMounted(() => {
 }
 .imp-summary .ok,
 .reminder-summary .ok {
-  color: #16a34a;
+  color: #4f7a5a;
 }
 .imp-summary .fail {
-  color: #dc2626;
+  color: #8f3b3b;
 }
 .imp-pwd {
   margin: 0 0 10px;
   padding: 8px 12px;
-  background: #f0fdf4;
+  background: #eef1ed;
   border-radius: 8px;
   font-size: 13px;
 }
@@ -1322,10 +1322,10 @@ onMounted(() => {
   max-height: 260px;
   overflow-y: auto;
   padding: 8px 12px;
-  background: #fef2f2;
+  background: #f3e8e8;
   border-radius: 8px;
   font-size: 13px;
-  color: #b91c1c;
+  color: #8f3b3b;
 }
 .imp-errors-title {
   font-weight: 600;
@@ -1337,7 +1337,7 @@ onMounted(() => {
 .reminder-summary {
   margin: 0 0 12px;
   font-size: 13px;
-  color: #4b5563;
+  color: #4b544c;
 }
 
 @media (max-width: 1100px) {

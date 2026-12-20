@@ -8,6 +8,7 @@ import com.kexiaomiao.common.exception.BizException;
 import com.kexiaomiao.common.security.LoginUser;
 import com.kexiaomiao.common.web.PageResult;
 import com.kexiaomiao.common.web.Result;
+import com.kexiaomiao.course.client.MessageClient;
 import com.kexiaomiao.course.client.SystemCohortClient;
 import com.kexiaomiao.course.dto.*;
 import com.kexiaomiao.course.entity.*;
@@ -51,6 +52,7 @@ public class TeachingService {
     private final CourseClassMemberMapper classMemberMapper;
     private final CourseMemberMapper courseMemberMapper;
     private final SystemCohortClient systemClient;
+    private final MessageClient messageClient;
 
     // ---------------- 管理员：排课 CRUD ----------------
 
@@ -167,7 +169,16 @@ public class TeachingService {
                 .orderByDesc(CourseTeaching::getId));
         List<TeachingVO> out = new ArrayList<>();
         for (CourseTeaching t : rows) {
-            out.add(toVO(t));
+            TeachingVO vo = toVO(t);
+            // R5-3 课表建议开班：回填本行政班应到人数（取不到不影响列表）
+            if (t.getCohortId() != null) {
+                try {
+                    Result<List<Long>> r = systemClient.studentIds(t.getCohortId());
+                    vo.setCohortStudentCount(r == null || r.getData() == null ? 0 : r.getData().size());
+                } catch (Exception ignored) {
+                }
+            }
+            out.add(vo);
         }
         return out;
     }
@@ -287,6 +298,7 @@ public class TeachingService {
             throw BizException.of("你已加入该课程");
         }
         ensureCourseMember(c.getCourseId(), user.getUserId(), user.getUsername());
+        notifyJoinByTeaching(c, info);
         MyClassVO vo = new MyClassVO();
         vo.setClassId(c.getId());
         vo.setCourseId(c.getCourseId());
@@ -297,6 +309,51 @@ public class TeachingService {
         vo.setCohortName(c.getCohortName());
         vo.setJoinedAt(now);
         return vo;
+    }
+
+    /**
+     * R5-3：学生从课表一键入班后，给授课教师发站内消息（当前已加入 X / 应到 Y / 还差 Z）。
+     * 发送失败不影响入班。
+     */
+    private void notifyJoinByTeaching(CourseClass c, InnerUserInfoDTO info) {
+        Long teacherId = c.getTeacherId();
+        if (teacherId == null) {
+            return;
+        }
+        try {
+            String name = info != null && info.getName() != null && !info.getName().isBlank() ? info.getName() : "一位同学";
+            String ident = info != null && info.getIdentifier() != null && !info.getIdentifier().isBlank()
+                    ? "（" + info.getIdentifier() + "）" : "";
+            List<CourseClassMember> current = classMemberMapper.selectList(new LambdaQueryWrapper<CourseClassMember>()
+                    .eq(CourseClassMember::getClassId, c.getId()));
+            Set<Long> joinedIds = new HashSet<>();
+            for (CourseClassMember m : current) {
+                joinedIds.add(m.getUserId());
+            }
+            StringBuilder content = new StringBuilder();
+            content.append(name).append(ident).append(" 加入了「").append(c.getClassName()).append("」，当前已加入 ")
+                    .append(joinedIds.size()).append(" 人");
+            if (c.getCohortId() != null) {
+                try {
+                    Result<List<Long>> r = systemClient.studentIds(c.getCohortId());
+                    List<Long> ids = r == null || r.getData() == null ? List.of() : r.getData();
+                    long joinedInCohort = ids.stream().filter(joinedIds::contains).count();
+                    long rest = Math.max(0, ids.size() - joinedInCohort);
+                    content.append(" / 应到 ").append(ids.size()).append(" 人，还有 ").append(rest).append(" 人未加入");
+                } catch (Exception ignored) {
+                }
+            }
+            content.append("。去「班级」页查看名单吧。");
+            MessageSendRequest msg = new MessageSendRequest();
+            msg.setTitle("班级新成员：" + c.getClassName());
+            msg.setContent(content.toString());
+            msg.setType(0);
+            msg.setSender("system");
+            msg.setReceiverIds(List.of(teacherId));
+            messageClient.send(msg);
+        } catch (Exception e) {
+            log.warn("课表入班通知教师失败 classId={} : {}", c.getId(), e.getMessage());
+        }
     }
 
     // ---------------- 排课 Excel 导入 ----------------

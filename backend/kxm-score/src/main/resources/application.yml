@@ -54,6 +54,16 @@ feign:
         connect-timeout: 3000
         read-timeout: 10000
 
+# R5-2：主观题 AI 评分异步链路
+kxm:
+  rocketmq:
+    namesrv: ${ROCKETMQ_NAMESRV:192.168.100.128:9876}
+    score-topic: ${KXM_SCORE_AI_TOPIC:score_ai}
+    score-producer-group: ${KXM_SCORE_AI_PRODUCER_GROUP:kxm-score-ai-producer}
+    score-consumer-group: ${KXM_SCORE_AI_CONSUMER_GROUP:kxm-score-ai-consumer}
+  ai:
+    base-url: ${KXM_AI_BASE_URL:http://127.0.0.1:8000}
+
 management:
   endpoints:
     web:

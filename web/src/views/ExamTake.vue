@@ -1,10 +1,15 @@
 <template>
-  <div class="page-card" v-loading="loading">
+  <div class="take-wrap">
+  <div class="page-card take-page" v-loading="loading">
     <div class="take-head">
       <div>
-        <h2 class="page-title" style="margin-bottom: 4px">{{ exam?.examName || '答题' }}</h2>
+        <h2 class="page-title" style="margin-bottom: 4px">
+          {{ exam?.examName || '答题' }}
+          <span class="lock-tag">沉浸式考场 · 交卷前不能离开本页</span>
+          <span class="head-cat"><CatArt variant="peek" :size="56" /></span>
+        </h2>
         <p class="page-desc">
-          共 {{ exam?.questions?.length || 0 }} 题 · 满分 {{ exam?.totalScore }} 分 · 时长 {{ exam?.durationMinute || '不限' }} 分钟
+          共 {{ exam?.questions?.length || 0 }} 题 · 满分 {{ exam?.totalScore }} 分 · 时长 {{ exam?.durationMinute || '不限' }} 分钟 · 作答自动保存
         </p>
       </div>
       <div class="take-right">
@@ -82,41 +87,24 @@
     </div>
 
     <div class="footer-bar">
-      <el-button :loading="submitting" type="primary" size="large" @click="onSubmit()">交卷并查看成绩</el-button>
+      <el-button :loading="submitting" type="primary" size="large" @click="onSubmit()">交卷</el-button>
     </div>
 
-    <el-dialog v-model="resultVisible" title="交卷结果" width="680px" :close-on-click-modal="false">
-      <div class="result-head">
-        <div class="big">{{ result?.score }}<span class="unit">/ {{ result?.totalScore }}</span></div>
-        <div class="meta">
-          答对 {{ result?.correctNumber }} 题 · 答错 {{ result?.inCorrectNumber }} 题
-          <span v-if="result?.pendingManual"> · {{ result.pendingManual }} 道主观题待复核</span>
-        </div>
+    <!-- R5：成绩按「试卷×班级」发布，交卷后不展示分数/对错/正确答案，等教师发布成绩后再到「我的成绩」查看 -->
+    <el-dialog v-model="resultVisible" title="交卷成功" width="460px" :close-on-click-modal="false" :show-close="false">
+      <div class="submitted-box">
+        <CatArt variant="wave" :size="128" class="submitted-cat" />
+        <p class="submitted-title">试卷已提交，辛苦啦！</p>
+        <p class="submitted-tip">
+          成绩将在教师发布后开放查看，届时可到「我的成绩」查看得分、老师评语与答卷复盘。
+        </p>
       </div>
-      <el-table :data="result?.details || []" size="small" max-height="360">
-        <el-table-column label="题目" min-width="240">
-          <template #default="{ row }">{{ plain(row.subjectName) }}</template>
-        </el-table-column>
-        <el-table-column prop="typeName" label="题型" width="90" />
-        <el-table-column label="我的答案" width="130">
-          <template #default="{ row }">{{ plain(row.answer) || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="正确答案" width="130">
-          <template #default="{ row }">{{ plain(row.rightAnswer) || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="得分" width="90">
-          <template #default="{ row }">
-            <span :class="row.markStatus === 1 ? (row.correct ? 'ok' : 'bad') : 'pending'">
-              {{ row.score }}/{{ row.fullScore }}
-            </span>
-          </template>
-        </el-table-column>
-      </el-table>
       <template #footer>
         <el-button @click="backToList">返回试卷列表</el-button>
-        <el-button type="primary" @click="goRecords">查看我的成绩</el-button>
+        <el-button type="primary" @click="goRecords">我的成绩</el-button>
       </template>
     </el-dialog>
+  </div>
   </div>
 </template>
 
@@ -125,19 +113,35 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { saveAnswer, startExam, submitExam } from '@/api'
+import CatArt from '@/components/CatArt.vue'
+import { lockExam, unlockExam } from '@/utils/examLock'
 
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 const exam = ref<any>(null)
-const result = ref<any>(null)
 const resultVisible = ref(false)
 const answers = reactive<Record<string, string>>({})
 const multi = reactive<Record<string, string[]>>({})
 const leftSeconds = ref(0)
 let timer: any = null
 let autoSubmitted = false
+let answerLocked = false
+
+/** 刷新/关闭标签页提醒（浏览器不允许网页完全阻止关闭，只能弹原生确认框）；已答内容实时保存，回来可继续答题 */
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!answerLocked) return
+  e.preventDefault()
+  e.returnValue = ''
+  return ''
+}
+
+function releaseLock() {
+  answerLocked = false
+  unlockExam()
+  window.removeEventListener('beforeunload', onBeforeUnload)
+}
 
 const keyOf = (q: any) => `${q.type}-${q.id}`
 
@@ -157,10 +161,6 @@ const countdown = computed(() => {
   return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 })
 
-function plain(s?: string) {
-  return (s || '').replace(/<[^>]+>/g, '').replace(/&ldquo;|&rdquo;/g, '"').trim()
-}
-
 function hydrate(data: any) {
   exam.value = data
   answers_store(data)
@@ -170,7 +170,7 @@ function answers_store(data: any) {
   const saved = data.savedAnswers || {}
   for (const q of data.questions || []) {
     const k = keyOf(q)
-    const v = saved[q.id] ?? saved[String(q.id)]
+    const v = saved[k] ?? saved[q.id] ?? saved[String(q.id)]
     if (v == null) continue
     if (q.type === 3) {
       multi[k] = String(v).split('')
@@ -205,17 +205,19 @@ async function onSubmit(auto = false) {
   if (!exam.value?.recordId || submitting.value) return
   submitting.value = true
   try {
-    const res = await submitExam(exam.value.recordId)
-    result.value = res.data.data
+    await submitExam(exam.value.recordId)
+    // 交卷成功：解除考场锁与离开提醒，才允许返回列表 / 去成绩页
+    releaseLock()
     resultVisible.value = true
     if (timer) { clearInterval(timer); timer = null }
     if (auto) ElMessage.success('时间到，已自动交卷')
   } catch (e: any) {
     if (auto) {
-      // 后端可能已按截止时间自动收卷（此时 submit 会提示"该答卷已交卷"）→ 引导去成绩页查看
+      // 后端可能已按截止时间自动收卷（此时 submit 会提示"该答卷已交卷"）→ 解锁并引导去试卷列表
+      releaseLock()
       if (timer) { clearInterval(timer); timer = null }
-      ElMessage.warning('时间到，系统已自动收卷，可到「我的成绩」查看')
-      router.push('/records')
+      ElMessage.warning('时间到，系统已自动收卷，成绩发布后可到「我的成绩」查看')
+      router.push('/papers')
     }
   } finally {
     submitting.value = false
@@ -237,6 +239,10 @@ onMounted(async () => {
   try {
     const res = await startExam(route.params.id as string)
     hydrate(res.data.data)
+    // 开考成功 → 上锁：路由守卫拦截菜单/后退/改地址，刷新/关闭标签页弹原生确认
+    answerLocked = true
+    lockExam(route.path)
+    window.addEventListener('beforeunload', onBeforeUnload)
     if (exam.value?.deadline) {
       const end = new Date(exam.value.deadline).getTime()
       const tick = () => {
@@ -267,16 +273,53 @@ function verifyAndBack() {
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
+  window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
 
 <style scoped>
+.take-wrap {
+  min-height: 100vh;
+  padding: 28px 24px 48px;
+  box-sizing: border-box;
+  background:
+    radial-gradient(90% 40% at 50% 0%, rgba(169, 136, 84, 0.14) 0%, rgba(169, 136, 84, 0) 70%),
+    #f4efe4;
+}
+
+.take-page {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.head-cat {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
+  transform: translateY(4px);
+}
+
+.lock-tag {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
+  padding: 2px 10px;
+  font-family: var(--kx-serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #7a3038;
+  border: 1px solid rgba(122, 48, 56, 0.4);
+  border-radius: 999px;
+  background: #f7efe0;
+}
+
 .take-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e0d7c4;
   padding-bottom: 14px;
   margin-bottom: 8px;
 }
@@ -290,7 +333,7 @@ onUnmounted(() => {
 
 .qcard {
   padding: 16px 0;
-  border-bottom: 1px dashed #e5e7eb;
+  border-bottom: 1px dashed #e0d7c4;
 }
 
 .qhead {
@@ -306,11 +349,11 @@ onUnmounted(() => {
 
 .stem {
   flex: 1;
-  color: #1f2937;
+  color: #262b27;
 }
 
 .score {
-  color: #6366f1;
+  color: #2f4a3f;
   font-size: 12px;
 }
 
@@ -341,7 +384,7 @@ onUnmounted(() => {
 .optgroup :deep(.el-checkbox__label) {
   display: inline;
   line-height: 1.7;
-  color: #1f2937;
+  color: #262b27;
   font-size: 14px;
 }
 
@@ -358,6 +401,29 @@ onUnmounted(() => {
   padding: 22px 0 6px;
 }
 
+.submitted-box {
+  padding: 6px 4px 2px;
+  text-align: center;
+}
+
+.submitted-cat {
+  margin: 0 auto 8px;
+}
+
+.submitted-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #262b27;
+  margin: 0 0 8px;
+}
+
+.submitted-tip {
+  font-size: 13px;
+  color: #64685e;
+  line-height: 1.7;
+  margin: 0;
+}
+
 .result-head {
   text-align: center;
   margin-bottom: 14px;
@@ -366,32 +432,32 @@ onUnmounted(() => {
 .big {
   font-size: 42px;
   font-weight: 700;
-  color: #4f46e5;
+  color: #2f4a3f;
 }
 
 .unit {
   font-size: 16px;
-  color: #94a3b8;
+  color: #8b8a7e;
   font-weight: 400;
 }
 
 .meta {
-  color: #64748b;
+  color: #64685e;
   font-size: 13px;
 }
 
 .ok {
-  color: #16a34a;
+  color: #4f7a5a;
   font-weight: 600;
 }
 
 .bad {
-  color: #dc2626;
+  color: #8f3b3b;
   font-weight: 600;
 }
 
 .pending {
-  color: #d97706;
+  color: #b07d3f;
   font-weight: 600;
 }
 </style>

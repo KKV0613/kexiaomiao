@@ -5,14 +5,20 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.kexiaomiao.common.context.UserContext;
 import com.kexiaomiao.common.exception.BizException;
+import com.kexiaomiao.common.security.LoginUser;
 import com.kexiaomiao.common.web.PageResult;
+import com.kexiaomiao.score.client.MessageClient;
 import com.kexiaomiao.score.dto.*;
 import com.kexiaomiao.score.entity.ExamAnswer;
 import com.kexiaomiao.score.entity.ExamExaminationRecord;
+import com.kexiaomiao.score.entity.ExamScoreTask;
 import com.kexiaomiao.score.mapper.ExamAnswerMapper;
 import com.kexiaomiao.score.mapper.ExamExaminationRecordMapper;
+import com.kexiaomiao.score.mapper.ExamScoreTaskMapper;
+import com.kexiaomiao.score.mapper.ScoreConsoleMapper;
 import com.kexiaomiao.score.support.QuestionType;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +35,19 @@ import java.util.*;
  *
  * 判分策略（对应开题报告"客观题自动判 + 主观题 AI 辅助 + 教师复核"）：
  * - 单选/多选/判断/填空：规则判分，立即出分；
- * - 简答：markStatus=0 记待判，交卷后进 AI/人工复核队列（F5 接 /v1/score）。
+ * - 简答：交卷后进批阅队列（R5-2：grade_mode=1 时建 exam_score_task 发 MQ score_ai 异步评分，
+ *   交卷立即返回"评分中"；grade_mode=0 时留待教师人工评分）。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AnswerService {
+
+    /** 主观题批阅状态：0 待评分 / 1 AI 评分中 / 2 AI 已评待复核 / 3 已批完 */
+    public static final int GRADE_PENDING = 0;
+    public static final int GRADE_AI_RUNNING = 1;
+    public static final int GRADE_AI_DONE = 2;
+    public static final int GRADE_FINAL = 3;
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
@@ -42,6 +56,10 @@ public class AnswerService {
     private final QuestionGateway questionGateway;
     private final ExamGateway examGateway;
     private final AutoSubmitService autoSubmitService;
+    private final ExamScoreTaskMapper scoreTaskMapper;
+    private final ScoreAiService scoreAiService;
+    private final ScoreConsoleMapper scoreConsoleMapper;
+    private final MessageClient messageClient;
 
     /**
      * R3：一次作答的有效截止时间 = min(开考时间 + 考试时长（>0 时）, 试卷截止时间)；都为 null 表示不限时。
@@ -163,7 +181,7 @@ public class AnswerService {
                 try {
                     answerMapper.insert(a);
                 } catch (DuplicateKeyException dup) {
-                    // 并发开考的胜出方已经预建了题行（唯一键 uk_record_sub 兜底），忽略即可
+                    // 并发开考的胜出方已经预建了题行（唯一键 uk_record_sub_type 兜底），忽略即可
                     if (!raced) {
                         throw dup;
                     }
@@ -177,10 +195,10 @@ public class AnswerService {
             answers = answerMapper.selectList(again);
         }
 
-        Map<Long, String> saved = new LinkedHashMap<>();
+        Map<String, String> saved = new LinkedHashMap<>();
         for (ExamAnswer a : answers) {
             if (a.getAnswer() != null && !a.getAnswer().isBlank()) {
-                saved.put(a.getSubjectId(), a.getAnswer());
+                saved.put(answerKey(a.getType(), a.getSubjectId()), a.getAnswer());
             }
         }
 
@@ -231,29 +249,41 @@ public class AnswerService {
             throw BizException.of("已交卷，不能再修改答案");
         }
 
-        // 越卷防护：subjectId 必须在本卷卷面里，否则会往别人的卷子塞脏答案（判分时会串题）
+        // 越卷防护：题目身份是 (type, subjectId)——五张题库表 id 各自自增，单选 id=1 与简答 id=1 是两道不同的题
         ExamInnerDTO exam = examGateway.get(record.getExaminationId());
-        ExamInnerDTO.SubjectLink link = exam == null || exam.getSubjects() == null ? null
+        List<ExamInnerDTO.SubjectLink> candidates = exam == null || exam.getSubjects() == null ? List.of()
                 : exam.getSubjects().stream()
                         .filter(s -> Objects.equals(s.getId(), req.getSubjectId()))
-                        .findFirst().orElse(null);
-        if (link == null) {
+                        .toList();
+        if (candidates.isEmpty()) {
             throw BizException.of("该题目不属于本试卷");
+        }
+        ExamInnerDTO.SubjectLink link;
+        if (req.getType() != null) {
+            link = candidates.stream()
+                    .filter(s -> Objects.equals(s.getType() == null ? 0 : s.getType(), req.getType()))
+                    .findFirst().orElse(null);
+            if (link == null) {
+                int expectType = candidates.get(0).getType() == null ? 0 : candidates.get(0).getType();
+                throw BizException.of("题型与卷面不一致（本题应为 " + QuestionVO.typeName(expectType) + "）");
+            }
+        } else if (candidates.size() == 1) {
+            link = candidates.get(0);
+        } else {
+            throw BizException.of("请传入题型 type（本卷存在不同题型同号题目）");
         }
         // 题型以卷面为准：前端传错 type 不能另开一行，否则同一题会被判两次
         int canonicalType = link.getType() == null ? 0 : link.getType();
-        if (req.getType() != null && req.getType() != canonicalType) {
-            throw BizException.of("题型与卷面不一致（本题应为 " + QuestionVO.typeName(canonicalType) + "）");
-        }
         // R3 超时/到截止防护：一旦超过「考试时长」或「试卷截止时间」，立即自动收卷并拒绝继续改答案
         if (isExpired(record, exam, LocalDateTime.now())) {
             autoSubmitService.submitOne(record.getId());
             throw BizException.of("已超过考试时长或截止时间，系统已自动交卷，不能再修改答案");
         }
-        // 答案的身份是 (答卷, 题目)：type 不参与匹配，只用来校验，避免"同题多行"
+        // 答案的身份是 (答卷, 题型, 题目)
         ExamAnswer answer = answerMapper.selectOne(new LambdaQueryWrapper<ExamAnswer>()
                 .eq(ExamAnswer::getExamRecordId, req.getRecordId())
                 .eq(ExamAnswer::getSubjectId, req.getSubjectId())
+                .eq(ExamAnswer::getType, canonicalType)
                 .orderByAsc(ExamAnswer::getId)
                 .last("limit 1"));
         if (answer == null) {
@@ -272,10 +302,11 @@ public class AnswerService {
                 answerMapper.insert(answer);
                 inserted = true;
             } catch (DuplicateKeyException e) {
-                // 并发首写：另一请求先插了同一 (答卷, 题目) 行（唯一键 uk_record_sub 兜底）→ 重查后走更新（最后写入者赢）
+                // 并发首写：另一请求先插了同一 (答卷, 题型, 题目) 行（唯一键 uk_record_sub_type 兜底）→ 重查后走更新（最后写入者赢）
                 answer = answerMapper.selectOne(new LambdaQueryWrapper<ExamAnswer>()
                         .eq(ExamAnswer::getExamRecordId, req.getRecordId())
                         .eq(ExamAnswer::getSubjectId, req.getSubjectId())
+                        .eq(ExamAnswer::getType, canonicalType)
                         .orderByAsc(ExamAnswer::getId)
                         .last("limit 1"));
                 if (answer == null) {
@@ -303,7 +334,16 @@ public class AnswerService {
             throw BizException.of("该答卷已交卷");
         }
         record.setSubmitStatus(1);
-        return gradeAndFinalize(recordId, record);
+        SubmitResultVO vo = gradeAndFinalize(recordId, record);
+        // R5：成绩按「试卷×班级」发布，学生交卷时成绩尚未发布 → 交卷响应不回传分数、对错数、逐题得分与正确答案
+        // （只保留 recordId / totalScore / pendingManual；成绩与复盘由 R5-3 教师「发布成绩」后再开放）
+        if (vo != null) {
+            vo.setScore(null);
+            vo.setCorrectNumber(null);
+            vo.setInCorrectNumber(null);
+            vo.setDetails(List.of());
+        }
+        return vo;
     }
 
     /**
@@ -340,31 +380,37 @@ public class AnswerService {
 
         ExamInnerDTO exam = examGateway.get(record.getExaminationId());
 
-        // 防御性去重：同一题只认第一行（历史脏数据里可能存在 type 不同的重复行）
+        // 防御性去重：同一 (题型, 题目) 只认第一行（历史脏数据里可能存在重复行）
         List<ExamAnswer> raw = answerMapper.selectList(new LambdaQueryWrapper<ExamAnswer>()
                 .eq(ExamAnswer::getExamRecordId, recordId));
-        Map<Long, ExamAnswer> bySubject = new LinkedHashMap<>();
+        Map<String, ExamAnswer> bySubject = new LinkedHashMap<>();
         for (ExamAnswer a : raw) {
-            bySubject.putIfAbsent(a.getSubjectId(), a);
+            bySubject.putIfAbsent(answerKey(a.getType(), a.getSubjectId()), a);
         }
         List<ExamAnswer> answers = new ArrayList<>(bySubject.values());
 
         // 题型以卷面为准，不信任答案行里存的 type
-        Map<Long, Integer> typeOf = new HashMap<>();
+        Map<String, Integer> typeOf = new HashMap<>();
         if (exam != null && exam.getSubjects() != null) {
             for (ExamInnerDTO.SubjectLink l : exam.getSubjects()) {
-                typeOf.put(l.getId(), l.getType() == null ? 0 : l.getType());
+                int t = l.getType() == null ? 0 : l.getType();
+                typeOf.put(answerKey(t, l.getId()), t);
             }
         }
 
         int totalScore = 0;
+        int objectiveScore = 0;
         int correct = 0;
         int incorrect = 0;
         int pending = 0;
+        // R5-2：grade_mode=1（AI 辅助）时主观题交卷后走异步 AI 评分
+        boolean aiEnabled = exam != null && exam.getGradeMode() != null && exam.getGradeMode() == 1;
+        List<Long> aiTaskIds = new ArrayList<>();
         List<SubmitResultVO.Detail> details = new ArrayList<>();
 
         for (ExamAnswer a : answers) {
-            int type = typeOf.getOrDefault(a.getSubjectId(), a.getType() == null ? 0 : a.getType());
+            int typeOfAnswer = a.getType() == null ? 0 : a.getType();
+            int type = typeOf.getOrDefault(answerKey(typeOfAnswer, a.getSubjectId()), typeOfAnswer);
             a.setType(type);
             QuestionVO q = questionGateway.get(type, a.getSubjectId());
             int fullScore = q == null || q.getScore() == null ? 5 : q.getScore();
@@ -378,18 +424,38 @@ public class AnswerService {
             d.setFullScore(fullScore);
 
             if (type == QuestionType.SHORT_ANSWER) {
-                // 主观题进复核队列，暂不计分
+                boolean blank = a.getAnswer() == null || a.getAnswer().isBlank();
                 a.setScore(0);
-                a.setMarkStatus(0);
-                pending++;
-                d.setScore(0);
-                d.setMarkStatus(0);
-                d.setCorrect(null);
+                if (blank) {
+                    // 未作答直接 0 分，不进批阅队列
+                    a.setMarkStatus(1);
+                    a.setGradeStatus(GRADE_FINAL);
+                    d.setScore(0);
+                    d.setMarkStatus(1);
+                    d.setCorrect(false);
+                } else {
+                    // 主观题进批阅队列，暂不计分
+                    a.setMarkStatus(0);
+                    pending++;
+                    // R5-2：AI 辅助 → 评分中（建任务发 MQ）；人工阅 → 待评分（等教师 R5-3）
+                    a.setGradeStatus(aiEnabled ? GRADE_AI_RUNNING : GRADE_PENDING);
+                    d.setScore(0);
+                    d.setMarkStatus(0);
+                    d.setCorrect(null);
+                    if (aiEnabled) {
+                        Long taskId = createScoreTask(a, record);
+                        if (taskId != null) {
+                            aiTaskIds.add(taskId);
+                        }
+                    }
+                }
             } else {
                 boolean ok = isCorrect(type, a.getAnswer(), q == null ? null : q.getAnswer());
                 a.setScore(ok ? fullScore : 0);
                 a.setMarkStatus(1);
+                a.setGradeStatus(GRADE_FINAL);
                 totalScore += ok ? fullScore : 0;
+                objectiveScore += ok ? fullScore : 0;
                 if (ok) {
                     correct++;
                 } else {
@@ -405,11 +471,17 @@ public class AnswerService {
         }
 
         record.setScore(totalScore);
+        record.setObjectiveScore(objectiveScore);
+        record.setSubjectiveScore(0);
+        record.setGradingStatus(pending > 0 ? 1 : 0);
         record.setCorrectNumber(correct);
         record.setInCorrectNumber(incorrect);
         record.setSubmitStatus(1);
         record.setEndTime(LocalDateTime.now());
         recordMapper.updateById(record);
+
+        // R5-2：事务提交后再投递 AI 评分消息（MQ 挂了也不影响交卷，任务留在待投递由补偿任务重发）
+        scoreAiService.dispatchAfterCommit(aiTaskIds);
 
         SubmitResultVO vo = new SubmitResultVO();
         vo.setRecordId(recordId);
@@ -428,7 +500,28 @@ public class AnswerService {
                 new LambdaQueryWrapper<ExamExaminationRecord>()
                         .eq(ExamExaminationRecord::getUserId, userId)
                         .orderByDesc(ExamExaminationRecord::getId));
-        return toRecordVOs(records);
+        return myRecordsWithRelease(records);
+    }
+
+    /**
+     * R5-3：我的成绩列表只返回「已发布」的答卷 —— 未发布的卷整条不出现（不再返回待发布占位）。
+     * 已发布的保留完整分数与对错数。
+     */
+    private List<RecordVO> myRecordsWithRelease(List<ExamExaminationRecord> records) {
+        List<RecordVO> vos = toRecordVOs(records);
+        Long userId = UserContext.userId();
+        Map<Long, Boolean> releasedCache = new HashMap<>();
+        List<RecordVO> out = new ArrayList<>();
+        for (RecordVO vo : vos) {
+            boolean released = releasedCache.computeIfAbsent(vo.getExamId(),
+                    id -> examGateway.scoreReleased(id, userId));
+            if (!released) {
+                continue;
+            }
+            vo.setScoreReleased(true);
+            out.add(vo);
+        }
+        return out;
     }
 
     /** 记录列表 → 视图（补试卷名与总分）；试卷信息由 kxm-exam 批量提供，避免 N+1 */
@@ -490,6 +583,7 @@ public class AnswerService {
         for (ExamAnswer a : answers) {
             QuestionVO q = questionGateway.get(a.getType() == null ? 0 : a.getType(), a.getSubjectId());
             SubmitResultVO.Detail d = new SubmitResultVO.Detail();
+            d.setAnswerId(a.getId());
             d.setSubjectId(a.getSubjectId());
             d.setType(a.getType());
             d.setTypeName(QuestionVO.typeName(a.getType()));
@@ -501,11 +595,22 @@ public class AnswerService {
             d.setMarkStatus(a.getMarkStatus());
             d.setCorrect(a.getMarkStatus() != null && a.getMarkStatus() == 1
                     ? Objects.equals(a.getScore(), d.getFullScore()) : null);
+            // R5-3：AI 建议分/评语仅教师可见；教师评语学生发布后可见
+            if (isTeacher) {
+                d.setAiScore(a.getAiScore());
+                d.setAiDimensions(a.getAiDimensions());
+                d.setAiComment(a.getAiComment());
+                d.setAiSuggestion(a.getAiSuggestion());
+                d.setGradeStatus(a.getGradeStatus());
+            }
+            d.setTeacherScore(a.getTeacherScore());
+            d.setTeacherComment(a.getTeacherComment());
             details.add(d);
         }
 
         RecordDetailVO vo = new RecordDetailVO();
         vo.setRecordId(recordId);
+        vo.setExamId(record.getExaminationId());
         vo.setExamName(exam == null ? "" : exam.getExaminationName());
         vo.setScore(record.getScore());
         vo.setTotalScore(exam == null ? null : exam.getTotalScore());
@@ -515,7 +620,388 @@ public class AnswerService {
         vo.setStartTime(record.getStartTime());
         vo.setEndTime(record.getEndTime());
         vo.setAnswers(details);
+
+        // R5：学生看自己的答卷且成绩未发布 → 隐藏分数、正确答案与对错（自己的作答内容保留）
+        if (!isTeacher) {
+            boolean released = examGateway.scoreReleased(record.getExaminationId(), record.getUserId());
+            vo.setScoreReleased(released);
+            if (!released) {
+                vo.setScore(null);
+                vo.setCorrectNumber(null);
+                vo.setInCorrectNumber(null);
+                for (SubmitResultVO.Detail d : details) {
+                    d.setRightAnswer(null);
+                    d.setScore(null);
+                    d.setCorrect(null);
+                    d.setMarkStatus(null);
+                    d.setAiScore(null);
+                    d.setAiDimensions(null);
+                    d.setAiComment(null);
+                    d.setAiSuggestion(null);
+                    d.setGradeStatus(null);
+                    d.setTeacherScore(null);
+                    d.setTeacherComment(null);
+                }
+            }
+            // 学生端任何时候都看不到 AI 建议分/评语（仅教师可见）
+            for (SubmitResultVO.Detail d : details) {
+                d.setAiScore(null);
+                d.setAiDimensions(null);
+                d.setAiComment(null);
+                d.setAiSuggestion(null);
+                d.setGradeStatus(null);
+            }
+        }
         return vo;
+    }
+
+    // ------------------------------------------------------------ R5-3 阅卷与发布成绩
+
+    /** 教师终评一道主观题：写教师评分/评语并重算整卷得分；返回刷新后的答卷详情（教师视角） */
+    @Transactional(rollbackFor = Exception.class)
+    public RecordDetailVO grade(GradeRequest req) {
+        if (req == null || req.getAnswerId() == null) {
+            throw BizException.badRequest("缺少答案 id");
+        }
+        ExamAnswer a = answerMapper.selectById(req.getAnswerId());
+        if (a == null) {
+            throw BizException.of("答案记录不存在");
+        }
+        int type = a.getType() == null ? 0 : a.getType();
+        if (type != QuestionType.SHORT_ANSWER) {
+            throw BizException.of("客观题由系统自动判分，只有简答题需要教师终评");
+        }
+        ExamExaminationRecord record = recordMapper.selectById(a.getExamRecordId());
+        if (record == null) {
+            throw BizException.of("答卷不存在");
+        }
+        if (record.getSubmitStatus() == null || record.getSubmitStatus() != 1) {
+            throw BizException.of("学生尚未交卷，不能批改");
+        }
+        if (req.getScore() == null) {
+            throw BizException.badRequest("请填写终评分");
+        }
+        QuestionVO q = questionGateway.get(type, a.getSubjectId());
+        int full = q == null || q.getScore() == null ? 5 : q.getScore();
+        if (req.getScore() < 0 || req.getScore() > full) {
+            throw BizException.of("评分需在 0 ~ " + full + " 分之间");
+        }
+        String comment = req.getComment() == null ? null : req.getComment().trim();
+        if (comment != null && comment.length() > 500) {
+            throw BizException.badRequest("教师评语最多 500 字");
+        }
+        a.setTeacherScore(req.getScore());
+        a.setTeacherComment(comment == null || comment.isEmpty() ? null : comment);
+        a.setScore(req.getScore());
+        a.setMarkStatus(1);
+        a.setGradeStatus(GRADE_FINAL);
+        a.setEndTime(LocalDateTime.now());
+        answerMapper.updateById(a);
+
+        recomputeRecord(record);
+        return recordDetail(record.getId());
+    }
+
+    /** 按全部答案行重算整卷：总分 / 客观分 / 主观分 / 待批状态 / 对错数（不信任增量，避免重复批改叠加） */
+    private void recomputeRecord(ExamExaminationRecord record) {
+        ExamInnerDTO exam = examGateway.get(record.getExaminationId());
+        Map<String, Integer> typeOf = new HashMap<>();
+        if (exam != null && exam.getSubjects() != null) {
+            for (ExamInnerDTO.SubjectLink l : exam.getSubjects()) {
+                int t = l.getType() == null ? 0 : l.getType();
+                typeOf.put(answerKey(t, l.getId()), t);
+            }
+        }
+        Map<String, ExamAnswer> bySubject = new LinkedHashMap<>();
+        for (ExamAnswer a : answerMapper.selectList(new LambdaQueryWrapper<ExamAnswer>()
+                .eq(ExamAnswer::getExamRecordId, record.getId()))) {
+            bySubject.putIfAbsent(answerKey(a.getType(), a.getSubjectId()), a);
+        }
+        int total = 0;
+        int objective = 0;
+        int subjective = 0;
+        int correct = 0;
+        int incorrect = 0;
+        int pending = 0;
+        for (ExamAnswer a : bySubject.values()) {
+            int storedType = a.getType() == null ? 0 : a.getType();
+            int type = typeOf.getOrDefault(answerKey(storedType, a.getSubjectId()), storedType);
+            QuestionVO q = questionGateway.get(type, a.getSubjectId());
+            int full = q == null || q.getScore() == null ? 5 : q.getScore();
+            int sc = a.getScore() == null ? 0 : a.getScore();
+            total += sc;
+            if (type == QuestionType.SHORT_ANSWER) {
+                subjective += sc;
+                if (a.getGradeStatus() == null || a.getGradeStatus() != GRADE_FINAL) {
+                    pending++;
+                }
+            } else {
+                objective += sc;
+                boolean judged = a.getMarkStatus() != null && a.getMarkStatus() == 1;
+                if (judged && sc == full) {
+                    correct++;
+                } else if (judged) {
+                    incorrect++;
+                }
+            }
+        }
+        record.setScore(total);
+        record.setObjectiveScore(objective);
+        record.setSubjectiveScore(subjective);
+        record.setGradingStatus(pending > 0 ? 1 : 0);
+        record.setCorrectNumber(correct);
+        record.setInCorrectNumber(incorrect);
+        recordMapper.updateById(record);
+    }
+
+    /** 统计一批答卷里还没终评的主观题数（grade_status != 3） */
+    private long countPendingSubjective(List<Long> recordIds) {
+        if (recordIds == null || recordIds.isEmpty()) {
+            return 0;
+        }
+        Long cnt = answerMapper.selectCount(new LambdaQueryWrapper<ExamAnswer>()
+                .in(ExamAnswer::getExamRecordId, recordIds)
+                .eq(ExamAnswer::getType, QuestionType.SHORT_ANSWER)
+                .and(w -> w.ne(ExamAnswer::getGradeStatus, GRADE_FINAL).or().isNull(ExamAnswer::getGradeStatus)));
+        return cnt == null ? 0 : cnt;
+    }
+
+    /** R5-3 成绩发布台：教师所教班级的 试卷×班级 列表 + 已交卷数 + 待复核数 + 发布状态 */
+    public List<ScoreConsoleVO> scoreConsole() {
+        LoginUser user = UserContext.require();
+        boolean admin = isAdmin(user);
+        List<ScoreConsoleBindingDTO> binds = examGateway.scoreConsole(user.getUserId(), admin);
+        if (binds == null || binds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> examIds = binds.stream().map(ScoreConsoleBindingDTO::getExamId).distinct().toList();
+        List<ExamExaminationRecord> submitted = recordMapper.selectList(new LambdaQueryWrapper<ExamExaminationRecord>()
+                .in(ExamExaminationRecord::getExaminationId, examIds)
+                .eq(ExamExaminationRecord::getSubmitStatus, 1));
+        List<ScoreConsoleVO> out = new ArrayList<>();
+        for (ScoreConsoleBindingDTO b : binds) {
+            List<Long> members = b.getMemberUserIds() == null ? List.of() : b.getMemberUserIds();
+            Set<Long> memberSet = new HashSet<>(members);
+            List<Long> recordIds = submitted.stream()
+                    .filter(r -> Objects.equals(r.getExaminationId(), b.getExamId()) && memberSet.contains(r.getUserId()))
+                    .map(ExamExaminationRecord::getId)
+                    .toList();
+            ScoreConsoleVO vo = new ScoreConsoleVO();
+            vo.setBindingId(b.getBindingId());
+            vo.setExamId(b.getExamId());
+            vo.setExamName(b.getExamName());
+            vo.setCourseId(b.getCourseId());
+            vo.setClassId(b.getClassId());
+            vo.setClassName(b.getClassName());
+            vo.setMemberCount(members.size());
+            vo.setSubmittedCount(recordIds.size());
+            vo.setPendingReviewCount((int) countPendingSubjective(recordIds));
+            vo.setScoreReleased(b.getScoreReleased() == null ? 0 : b.getScoreReleased());
+            vo.setScoreReleaseTime(b.getScoreReleaseTime());
+            vo.setStartTime(b.getStartTime());
+            vo.setEndTime(b.getEndTime());
+            out.add(vo);
+        }
+        out.sort(Comparator.comparing(ScoreConsoleVO::getExamId, Comparator.reverseOrder())
+                .thenComparing(ScoreConsoleVO::getClassId, Comparator.nullsLast(Comparator.naturalOrder())));
+        return out;
+    }
+
+    /** R5-4 班级成绩分析：按「试卷 × 班级」，分数段/各题均按得分率口径 */
+    public ClassAnalysisVO classAnalysis(Long examId, Long classId) {
+        if (examId == null || classId == null) {
+            throw BizException.badRequest("缺少试卷或班级");
+        }
+        LoginUser user = UserContext.require();
+        List<ScoreConsoleBindingDTO> binds = examGateway.scoreConsole(user.getUserId(), isAdmin(user));
+        ScoreConsoleBindingDTO binding = binds == null ? null : binds.stream()
+                .filter(b -> Objects.equals(b.getExamId(), examId) && Objects.equals(b.getClassId(), classId))
+                .findFirst().orElse(null);
+        if (binding == null) {
+            throw BizException.forbidden("只能查看自己所教班级的成绩分析");
+        }
+        ExamInnerDTO exam = examGateway.get(examId);
+        List<Long> members = binding.getMemberUserIds() == null ? List.of() : binding.getMemberUserIds();
+        Set<Long> memberSet = new HashSet<>(members);
+        List<ExamExaminationRecord> submitted = recordMapper.selectList(new LambdaQueryWrapper<ExamExaminationRecord>()
+                        .eq(ExamExaminationRecord::getExaminationId, examId)
+                        .eq(ExamExaminationRecord::getSubmitStatus, 1)).stream()
+                .filter(r -> memberSet.contains(r.getUserId()))
+                .toList();
+
+        // 卷面题目与满分（按 sort 顺序）
+        List<ExamInnerDTO.SubjectLink> links = exam == null || exam.getSubjects() == null ? List.of() : exam.getSubjects();
+        List<ExamInnerDTO.SubjectLink> sorted = new ArrayList<>(links);
+        sorted.sort(Comparator.comparing(l -> l.getSort() == null ? 0 : l.getSort()));
+        int totalScore = exam != null && exam.getTotalScore() != null && exam.getTotalScore() > 0 ? exam.getTotalScore() : 0;
+        Map<String, QuestionVO> qMap = new LinkedHashMap<>();
+        if (totalScore <= 0) {
+            for (ExamInnerDTO.SubjectLink l : sorted) {
+                QuestionVO q = questionGateway.get(l.getType() == null ? 0 : l.getType(), l.getId());
+                if (q != null && q.getScore() != null) {
+                    totalScore += q.getScore();
+                }
+            }
+        }
+        if (totalScore <= 0) {
+            totalScore = 100;
+        }
+
+        ClassAnalysisVO vo = new ClassAnalysisVO();
+        vo.setExamId(examId);
+        vo.setExamName(binding.getExamName());
+        vo.setClassId(classId);
+        vo.setClassName(binding.getClassName());
+        vo.setScoreReleased(binding.getScoreReleased() == null ? 0 : binding.getScoreReleased());
+        vo.setTotalScore(totalScore);
+        vo.setMemberCount(members.size());
+        vo.setSubmittedCount(submitted.size());
+
+        List<Long> recordIds = submitted.stream().map(ExamExaminationRecord::getId).toList();
+        List<ExamAnswer> answers = recordIds.isEmpty() ? List.of()
+                : answerMapper.selectList(new LambdaQueryWrapper<ExamAnswer>().in(ExamAnswer::getExamRecordId, recordIds));
+        Map<String, List<ExamAnswer>> ansBySubject = new HashMap<>();
+        for (ExamAnswer a : answers) {
+            ansBySubject.computeIfAbsent(answerKey(a.getType() == null ? 0 : a.getType(), a.getSubjectId()), k -> new ArrayList<>()).add(a);
+        }
+
+        int[] bucketCounts = new int[5];
+        int passCnt = 0;
+        int excellentCnt = 0;
+        int scoreSum = 0;
+        int maxScore = 0;
+        int minScore = Integer.MAX_VALUE;
+        for (ExamExaminationRecord r : submitted) {
+            int sc = r.getScore() == null ? 0 : r.getScore();
+            scoreSum += sc;
+            maxScore = Math.max(maxScore, sc);
+            minScore = Math.min(minScore, sc);
+            double pct = sc * 100.0 / totalScore;
+            int idx = pct < 60 ? 0 : pct < 70 ? 1 : pct < 80 ? 2 : pct < 90 ? 3 : 4;
+            bucketCounts[idx]++;
+            if (pct >= 60) passCnt++;
+            if (pct >= 90) excellentCnt++;
+        }
+        int n = submitted.size();
+        vo.setSubmitRate(members.isEmpty() ? 0.0 : round1(n * 100.0 / members.size()));
+        vo.setAvgScore(n == 0 ? 0.0 : round1(scoreSum * 1.0 / n));
+        vo.setAvgRate(n == 0 ? 0.0 : round1(scoreSum * 100.0 / (totalScore * n)));
+        vo.setMaxScore(n == 0 ? 0 : maxScore);
+        vo.setMaxRate(n == 0 ? 0.0 : round1(maxScore * 100.0 / totalScore));
+        vo.setMinScore(n == 0 ? 0 : minScore);
+        vo.setMinRate(n == 0 ? 0.0 : round1(minScore * 100.0 / totalScore));
+        vo.setPassRate(n == 0 ? 0.0 : round1(passCnt * 100.0 / n));
+        vo.setExcellentRate(n == 0 ? 0.0 : round1(excellentCnt * 100.0 / n));
+        String[] labels = {"不及格", "60-69", "70-79", "80-89", "90-100"};
+        String[] ranges = {"< 60%", "60% - 69%", "70% - 79%", "80% - 89%", "90% - 100%"};
+        for (int i = 0; i < 5; i++) {
+            vo.getBuckets().add(new ClassAnalysisVO.Bucket(labels[i], ranges[i], bucketCounts[i]));
+        }
+
+        int no = 1;
+        for (ExamInnerDTO.SubjectLink l : sorted) {
+            int type = l.getType() == null ? 0 : l.getType();
+            QuestionVO q = questionGateway.get(type, l.getId());
+            int full = q != null && q.getScore() != null && q.getScore() > 0 ? q.getScore() : 5;
+            List<ExamAnswer> list = ansBySubject.getOrDefault(answerKey(type, l.getId()), List.of());
+            int sum = 0;
+            int fullCnt = 0;
+            for (ExamAnswer a : list) {
+                int sc = a.getScore() == null ? 0 : a.getScore();
+                sum += sc;
+                if (type != QuestionType.SHORT_ANSWER && sc >= full) {
+                    fullCnt++;
+                }
+            }
+            ClassAnalysisVO.QuestionStat qs = new ClassAnalysisVO.QuestionStat();
+            qs.setNo(no++);
+            qs.setSubjectId(l.getId());
+            qs.setType(type);
+            qs.setTypeName(QuestionVO.typeName(type));
+            String title = q == null || q.getSubjectName() == null ? ("题目 #" + l.getId()) : q.getSubjectName().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+            qs.setTitle(title.length() > 60 ? title.substring(0, 60) + "…" : title);
+            qs.setFullScore(full);
+            qs.setAvgScore(n == 0 ? 0.0 : round1(sum * 1.0 / n));
+            qs.setAvgRate(n == 0 ? 0.0 : round1(sum * 100.0 / (full * n)));
+            if (type != QuestionType.SHORT_ANSWER) {
+                qs.setCorrectRate(n == 0 ? 0.0 : round1(fullCnt * 100.0 / n));
+            }
+            vo.getQuestions().add(qs);
+        }
+        return vo;
+    }
+
+    private double round1(double v) {
+        return Math.round(v * 10.0) / 10.0;
+    }
+
+    /**
+     * R5-3 发布 / 撤回成绩（按「试卷 × 班级」）：
+     * - 发布前校验：所有已交卷的主观题必须已终评（grade_status=3），否则阻止并提示还剩几份待复核；
+     * - 发布后写 score_released=1 + 发布时间，并给该班已交卷学生发站内消息；
+     * - 撤回只把 score_released 还原为 0（学生端成绩立即隐藏）。
+     * 权限：管理员任意；教师只能操作自己教的班级（以 kxm-exam 返回的绑定为准）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void releaseScore(ScoreReleaseRequest req, boolean release) {
+        if (req == null || req.getExamId() == null || req.getClassId() == null) {
+            throw BizException.badRequest("缺少试卷或班级");
+        }
+        LoginUser user = UserContext.require();
+        ScoreConsoleBindingDTO binding = examGateway.scoreConsole(user.getUserId(), isAdmin(user)).stream()
+                .filter(b -> Objects.equals(b.getExamId(), req.getExamId()) && Objects.equals(b.getClassId(), req.getClassId()))
+                .findFirst().orElse(null);
+        if (binding == null) {
+            throw BizException.forbidden("只能发布自己所教班级的成绩");
+        }
+        if (!release) {
+            scoreConsoleMapper.updateRelease(req.getExamId(), req.getClassId(), 0, null);
+            return;
+        }
+        if (binding.getScoreReleased() != null && binding.getScoreReleased() == 1) {
+            return;
+        }
+        List<Long> members = binding.getMemberUserIds() == null ? List.of() : binding.getMemberUserIds();
+        if (members.isEmpty()) {
+            throw BizException.of("这个班还没有加入学生，暂时不用发布成绩");
+        }
+        Set<Long> memberSet = new HashSet<>(members);
+        List<ExamExaminationRecord> submitted = recordMapper.selectList(new LambdaQueryWrapper<ExamExaminationRecord>()
+                .eq(ExamExaminationRecord::getExaminationId, req.getExamId())
+                .eq(ExamExaminationRecord::getSubmitStatus, 1)).stream()
+                .filter(r -> memberSet.contains(r.getUserId()))
+                .toList();
+        if (submitted.isEmpty()) {
+            throw BizException.of("这个班还没有学生交卷，暂时不能发布成绩");
+        }
+        List<Long> recordIds = submitted.stream().map(ExamExaminationRecord::getId).toList();
+        long pending = countPendingSubjective(recordIds);
+        if (pending > 0) {
+            throw BizException.of("还有 " + pending + " 份主观题待复核，批改完才能发布成绩");
+        }
+        int n = scoreConsoleMapper.updateRelease(req.getExamId(), req.getClassId(), 1, LocalDateTime.now());
+        if (n <= 0) {
+            throw BizException.of("该班级没有绑定这张试卷");
+        }
+        List<Long> receivers = submitted.stream().map(ExamExaminationRecord::getUserId).distinct().toList();
+        if (!receivers.isEmpty()) {
+            MessageSendRequest msg = new MessageSendRequest();
+            msg.setTitle("成绩发布：" + binding.getExamName());
+            msg.setContent("「" + (binding.getClassName() == null ? "你的班级" : binding.getClassName()) + "」的《"
+                    + binding.getExamName() + "》成绩已发布，快去看看分数和老师评语吧。");
+            msg.setType(0);
+            msg.setSender("system");
+            msg.setReceiverIds(receivers);
+            try {
+                messageClient.send(msg);
+            } catch (Exception e) {
+                log.warn("发布成绩发站内消息失败 examId={} classId={} : {}", req.getExamId(), req.getClassId(), e.getMessage());
+            }
+        }
+    }
+
+    private boolean isAdmin(LoginUser user) {
+        return user != null && user.getRoles() != null && user.getRoles().contains("role_admin");
     }
 
     public Map<String, Object> stats() {
@@ -524,8 +1010,26 @@ public class AnswerService {
                 new LambdaQueryWrapper<ExamExaminationRecord>()
                         .eq(ExamExaminationRecord::getUserId, userId)
                         .eq(ExamExaminationRecord::getSubmitStatus, 1));
-        int best = mine.stream().mapToInt(r -> r.getScore() == null ? 0 : r.getScore()).max().orElse(0);
-        double avg = mine.stream().mapToInt(r -> r.getScore() == null ? 0 : r.getScore()).average().orElse(0);
+        // R5：最高分/平均分只统计「成绩已发布」的卷，否则等于绕过发布提前露分
+        Map<Long, Boolean> releasedCache = new HashMap<>();
+        int best = 0;
+        double avg = 0;
+        int scoredCnt = 0;
+        int sum = 0;
+        for (ExamExaminationRecord r : mine) {
+            boolean released = releasedCache.computeIfAbsent(r.getExaminationId(),
+                    id -> examGateway.scoreReleased(id, userId));
+            if (!released) {
+                continue;
+            }
+            int sc = r.getScore() == null ? 0 : r.getScore();
+            sum += sc;
+            scoredCnt++;
+            if (sc > best) {
+                best = sc;
+            }
+        }
+        avg = scoredCnt == 0 ? 0 : (double) sum / scoredCnt;
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("submitted", mine.size());
         map.put("bestScore", best);
@@ -605,6 +1109,27 @@ public class AnswerService {
         return record;
     }
 
+    /** R5-2：为主观题建一条 AI 评分任务（一题一条，uk_answer 防重）；返回任务 id，重复则返回 null */
+    private Long createScoreTask(ExamAnswer a, ExamExaminationRecord record) {
+        ExamScoreTask task = new ExamScoreTask();
+        task.setAnswerId(a.getId());
+        task.setExamRecordId(record.getId());
+        task.setExamId(record.getExaminationId());
+        task.setSubjectId(a.getSubjectId());
+        task.setUserId(record.getUserId());
+        task.setStatus(0); // 待投递
+        task.setMsgId(UUID.randomUUID().toString().replace("-", ""));
+        task.setRetryCount(0);
+        fillAudit(task);
+        try {
+            scoreTaskMapper.insert(task);
+            return task.getId();
+        } catch (DuplicateKeyException dup) {
+            log.warn("评分任务已存在，跳过重复建任务 answerId={}", a.getId());
+            return null;
+        }
+    }
+
     private void fillAudit(com.kexiaomiao.score.entity.BaseAudit entity) {
         String operator = UserContext.get() == null ? "system" : UserContext.get().getUsername();
         String tenant = UserContext.get() == null ? "" : UserContext.tenant();
@@ -612,5 +1137,10 @@ public class AnswerService {
         entity.setOperator(operator);
         entity.setTenantCode(tenant);
         entity.setIsDeleted(0);
+    }
+
+    /** 答案唯一身份：题型 + 题目 id（五张题库表 id 各自自增，跨题型会撞号） */
+    private String answerKey(Integer type, Long subjectId) {
+        return (type == null ? 0 : type) + "-" + subjectId;
     }
 }

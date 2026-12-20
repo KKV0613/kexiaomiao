@@ -1,4 +1,4 @@
-# R3 验收（接口层）：试卷发布重构（按班发布 + 开考/截止时间窗 + 自动收卷 + 撤回）
+﻿# R3 验收（接口层）：试卷发布重构（按班发布 + 开考/截止时间窗 + 自动收卷 + 撤回）
 #   角色/账号：admin/admin123；李四 T30101（id 401，教 course 2898 数据结构：class 44 有 1 人 / class 45 空班；
 #     course 2717 数据库：class 46 空班）；王五 T30102（id 402，无该课）；张三 T30103（id 4，course 2717 owner）；
 #     学生 23301101（id 403，在 class 44）；23301301（id 463，23级软件工程3班，未入班）；23301302（id 464，未入班）
@@ -217,7 +217,7 @@ try {
     $ids463 = PageIds $s463
     T 'C1 在班学生 403 列表出现 X1；未入班 464 列表不出现；追加班级后 463 出现' (($ids403 -contains $x1) -and ($ids464 -notcontains $x1) -and ($ids463 -contains $x1)) "403=$($ids403 -contains $x1) 464=$($ids464 -contains $x1) 463=$($ids463 -contains $x1)"
     $r = Http 'GET' "/exam/paper/$x1" $s403
-    T 'C2 在班学生 403 可读卷面（不带答案）' ($r.Code -eq 200 -and $null -eq $r.Json.data.questions[0].answer) "code=$($r.Code)"
+    T 'C2 学生未开考不能直接预览卷面（须走开始答题）→ 403' ($r.Code -eq 403 -and $r.Msg -match '开考后') "code=$($r.Code) msg=$($r.Msg)"
     $r = Http 'POST' "/exam/answer/start/$x1" $s464
     T 'C3 未入班学生 464 直接按 id 开考被拒' ($r.Code -ne 200) "code=$($r.Code) msg=$($r.Msg)"
 

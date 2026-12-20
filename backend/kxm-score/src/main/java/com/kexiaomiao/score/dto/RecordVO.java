@@ -18,6 +18,8 @@ public class RecordVO {
     private Integer correctNumber;
     private Integer inCorrectNumber;
     private Integer submitStatus;
+    /** R5：成绩是否已对学生发布（我的成绩接口始终返回；教师全量成绩默认为 null 不脱敏） */
+    private Boolean scoreReleased;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
 }

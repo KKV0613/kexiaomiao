@@ -27,6 +27,15 @@ public interface ExamClient {
     @GetMapping("/{id}/allowed")
     Result<Boolean> allowed(@PathVariable("id") Long id, @RequestParam("userId") Long userId);
 
+    /** R5 成绩发布：该生所在班级是否已发布本卷成绩（未发布则学生端不展示分数与正确答案） */
+    @GetMapping("/{id}/score-released")
+    Result<Boolean> scoreReleased(@PathVariable("id") Long id, @RequestParam("userId") Long userId);
+
     @PostMapping("/batch")
     Result<List<ExamInnerDTO>> batch(@RequestBody List<Long> ids);
+
+    /** R5-3 成绩发布台：教师所教班级的试卷×班级绑定（管理员看全部） */
+    @GetMapping("/score-console")
+    Result<List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO>> scoreConsole(@RequestParam("teacherId") Long teacherId,
+                                                                               @RequestParam("admin") boolean admin);
 }

@@ -27,6 +27,8 @@ public class ExamInnerDTO {
     private Integer maxExamCnt;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    /** R3：阅卷方式 0 人工阅 / 1 AI 辅助（=1 时主观题交卷后进 AI 异步评分队列） */
+    private Integer gradeMode;
     /** 卷面题目（按 sort 排好序；只给 type + id，题干内容由题库服务提供） */
     private List<SubjectLink> subjects;
 

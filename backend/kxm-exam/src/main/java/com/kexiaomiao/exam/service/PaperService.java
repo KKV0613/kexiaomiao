@@ -97,12 +97,114 @@ public class PaperService {
         }
         w.orderByDesc(ExamExamination::getId);
         Page<ExamExamination> r = examMapper.selectPage(page, w);
+        // R5-3：学生端列表回填「我的作答状态」——作答中(1) 可继续答题、已完成(2) 不再出现开始答题
+        if (user != null && !isStaff(user) && r.getRecords() != null && !r.getRecords().isEmpty()) {
+            annotateStudentState(r.getRecords(), user.getUserId());
+        }
         return PageResult.of(r.getTotal(), r.getRecords(), r.getCurrent(), r.getSize());
+    }
+
+    /** 给学生端试卷列表回填 myState（0 未开始 / 1 作答中 / 2 已完成）、myRecordId、myScoreReleased */
+    private void annotateStudentState(List<ExamExamination> records, Long userId) {
+        List<Long> examIds = new ArrayList<>();
+        for (ExamExamination e : records) {
+            if (e.getId() != null) {
+                examIds.add(e.getId());
+            }
+        }
+        if (examIds.isEmpty()) {
+            return;
+        }
+        Map<Long, List<StudentRecordBrief>> byExam = new HashMap<>();
+        try {
+            for (StudentRecordBrief b : examRecordMapper.listMyRecordBriefs(userId, examIds)) {
+                byExam.computeIfAbsent(b.getExamId(), k -> new ArrayList<>()).add(b);
+            }
+        } catch (Exception e) {
+            log.warn("查学生作答状态失败 userId={} : {}", userId, e.getMessage());
+        }
+        List<Long> myClassIds = safeMyClassIds(userId);
+        Set<Long> releasedExamIds = new HashSet<>();
+        if (!myClassIds.isEmpty()) {
+            try {
+                for (ExamPaperClass pc : paperClassMapper.selectList(new LambdaQueryWrapper<ExamPaperClass>()
+                        .in(ExamPaperClass::getExaminationId, examIds)
+                        .eq(ExamPaperClass::getScoreReleased, 1)
+                        .in(ExamPaperClass::getClassId, myClassIds))) {
+                    releasedExamIds.add(pc.getExaminationId());
+                }
+            } catch (Exception e) {
+                log.warn("查成绩发布状态失败 userId={} : {}", userId, e.getMessage());
+            }
+        }
+        for (ExamExamination e : records) {
+            List<StudentRecordBrief> mine = byExam.getOrDefault(e.getId(), List.of());
+            StudentRecordBrief inProgress = mine.stream()
+                    .filter(b -> b.getSubmitStatus() != null && b.getSubmitStatus() == 0)
+                    .findFirst().orElse(null);
+            StudentRecordBrief submitted = mine.stream()
+                    .filter(b -> b.getSubmitStatus() != null && b.getSubmitStatus() == 1)
+                    .findFirst().orElse(null);
+            if (inProgress != null) {
+                e.setMyState(1);
+                e.setMyRecordId(inProgress.getRecordId());
+            } else if (submitted != null) {
+                e.setMyState(2);
+                e.setMyRecordId(submitted.getRecordId());
+            } else {
+                e.setMyState(0);
+            }
+            e.setMyScoreReleased(releasedExamIds.contains(e.getId()));
+        }
+    }
+
+    /**
+     * R5-3 成绩发布台内部数据：已绑定班级的试卷 × 班级（只看已发布试卷）；
+     * 教师只返回自己教的班级（class.teacherId = teacherId），管理员返回全部。
+     */
+    public List<ScoreConsoleBindingVO> scoreConsole(Long teacherId, boolean admin) {
+        List<ExamPaperClass> binds = paperClassMapper.selectList(new LambdaQueryWrapper<ExamPaperClass>()
+                .orderByAsc(ExamPaperClass::getId));
+        if (binds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> examIds = binds.stream().map(ExamPaperClass::getExaminationId).distinct().toList();
+        Map<Long, ExamExamination> exams = new HashMap<>();
+        for (ExamExamination e : examMapper.selectBatchIds(examIds)) {
+            exams.put(e.getId(), e);
+        }
+        List<ScoreConsoleBindingVO> out = new ArrayList<>();
+        for (ExamPaperClass pc : binds) {
+            ExamExamination exam = exams.get(pc.getExaminationId());
+            if (exam == null || exam.getStatus() == null || exam.getStatus() < 1) {
+                continue;
+            }
+            ClassInnerDTO ci = safeClassGet(pc.getClassId());
+            if (!admin) {
+                if (ci == null || ci.getTeacherId() == null || !ci.getTeacherId().equals(teacherId)) {
+                    continue;
+                }
+            }
+            ScoreConsoleBindingVO vo = new ScoreConsoleBindingVO();
+            vo.setBindingId(pc.getId());
+            vo.setExamId(exam.getId());
+            vo.setExamName(exam.getExaminationName());
+            vo.setCourseId(exam.getCourseId());
+            vo.setStartTime(exam.getStartTime());
+            vo.setEndTime(exam.getEndTime());
+            vo.setClassId(pc.getClassId());
+            vo.setClassName(pc.getClassName() != null ? pc.getClassName() : (ci == null ? null : ci.getClassName()));
+            vo.setScoreReleased(pc.getScoreReleased());
+            vo.setScoreReleaseTime(pc.getScoreReleaseTime());
+            vo.setMemberUserIds(safeMembers(List.of(pc.getClassId())));
+            out.add(vo);
+        }
+        return out;
     }
 
     // ------------------------------------------------------------ 卷面
 
-    /** 卷面：教师/管理员带答案（只能看自己的，管理员不限）；学生不带答案且必须在绑定班里、在时间窗内 */
+    /** 卷面：教师/管理员带答案（只能看自己的，管理员不限）；学生端不开放预览（开考后走 startExam 取卷） */
     public PaperVO detail(Long examId, boolean withAnswer) {
         ExamExamination exam = examMapper.selectById(examId);
         if (exam == null) {
@@ -128,6 +230,8 @@ public class PaperService {
             if (exam.getEndTime() != null && now.isAfter(exam.getEndTime())) {
                 throw BizException.forbidden("测验已截止");
             }
+            // R5 修复：学生不能在开考前直接拉卷面预览；必须点「开始答题」走 startExam（建作答记录后才下发题目）
+            throw BizException.forbidden("请先开始考试，开考后才能查看卷面");
         }
         List<ExamExaminationSubject> links = examSubjectMapper.selectList(
                 new LambdaQueryWrapper<ExamExaminationSubject>()
@@ -207,39 +311,8 @@ public class PaperService {
                 && !req.getEndTime().isAfter(req.getStartTime())) {
             throw BizException.of("结束时间必须晚于开始时间");
         }
-        List<SubjectRef> raw = new ArrayList<>();
-        if (req.getSubjects() != null && !req.getSubjects().isEmpty()) {
-            raw.addAll(req.getSubjects());
-        } else if (req.getSubjectIds() != null && !req.getSubjectIds().isEmpty()) {
-            req.getSubjectIds().forEach(id -> raw.add(new SubjectRef(QuestionType.CHOICE, id)));
-        } else if (req.getRandomCount() != null && req.getRandomCount() > 0) {
-            raw.addAll(randomPick(req.getRandomCount()));
-        }
-        // 校验题型合法 + 同一题只保留一次（去重保序），避免同一份卷面出现重复题、总分翻倍
-        Map<String, SubjectRef> unique = new LinkedHashMap<>();
-        for (SubjectRef ref : raw) {
-            int t = ref.getType() == null ? 0 : ref.getType();
-            if (t < 0 || t > 4) {
-                throw BizException.of("不支持的题型：" + t);
-            }
-            if (ref.getId() == null) {
-                throw BizException.of("题目编号不能为空");
-            }
-            unique.putIfAbsent(t + "#" + ref.getId(), new SubjectRef(t, ref.getId()));
-        }
-        List<SubjectRef> refs = new ArrayList<>(unique.values());
-        if (refs.isEmpty()) {
-            throw BizException.of("试卷至少要有一道题");
-        }
-
-        int totalScore = 0;
-        for (SubjectRef ref : refs) {
-            QuestionVO q = questionGateway.get(ref.getType() == null ? 0 : ref.getType(), ref.getId());
-            if (q == null) {
-                throw BizException.of("题目不存在：" + ref);
-            }
-            totalScore += q.getScore() == null ? 5 : q.getScore();
-        }
+        List<SubjectRef> refs = resolveSubjects(req);
+        int totalScore = sumScore(refs);
 
         String operator = UserContext.get() == null ? "system" : UserContext.get().getUsername();
         String tenant = UserContext.get() == null ? "" : UserContext.tenant();
@@ -269,11 +342,104 @@ public class PaperService {
         exam.setTenantCode(tenant);
         exam.setIsDeleted(0);
         examMapper.insert(exam);
+        insertLinks(exam.getId(), refs, operator, tenant);
+        return exam.getId();
+    }
 
+    /**
+     * 编辑草稿（R5 补）：仅草稿可改；已发布/已有绑定的卷不允许（避免改题影响已发布卷与已作答记录）。
+     * 校验口径与新建一致（所属课程、题目合法去重、总分重算、时长/阅卷方式/次数上限），题目关联整组重建。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateDraft(Long examId, PaperSaveRequest req) {
+        LoginUser user = UserContext.require();
+        ExamExamination exam = examMapper.selectById(examId);
+        if (exam == null) {
+            throw BizException.of("试卷不存在");
+        }
+        requireExamManage(exam, user);
+        if (exam.getStatus() != null && exam.getStatus() == 1) {
+            throw BizException.of("已发布的试卷不能编辑，请先撤回（或调整发布）");
+        }
+        // 课程归属校验与新建一致
+        if (req.getCourseId() == null) {
+            throw BizException.of("请选择所属课程");
+        }
+        if (!canManageCourse(req.getCourseId(), user)) {
+            throw BizException.forbidden("只能管理自己的课程");
+        }
+        List<SubjectRef> refs = resolveSubjects(req);
+        int totalScore = sumScore(refs);
+
+        String operator = UserContext.get() == null ? "system" : UserContext.get().getUsername();
+        String tenant = UserContext.get() == null ? "" : UserContext.tenant();
+
+        exam.setExaminationName(req.getExaminationName() == null ? "未命名试卷" : req.getExaminationName());
+        exam.setType(req.getType() == null ? 0 : req.getType());
+        exam.setAttention(req.getAttention());
+        exam.setRemark(req.getRemark());
+        exam.setTags(req.getTags());
+        exam.setCourseId(req.getCourseId());
+        exam.setTotalScore(totalScore);
+        exam.setExamDurationMinute(req.getDurationMinute() == null ? 60 : req.getDurationMinute());
+        exam.setGradeMode(req.getGradeMode() == null ? 0 : req.getGradeMode());
+        exam.setMaxExamCnt(req.getMaxExamCnt() == null ? 1 : req.getMaxExamCnt());
+        exam.setOperator(operator);
+        exam.setUpdateTime(LocalDateTime.now());
+        examMapper.updateById(exam);
+
+        // 题目关联整组重建：草稿没有作答记录，物理删除旧关联避免撞唯一索引 (examination_id, sort)，再按顺序插入新行
+        examSubjectMapper.deletePhysicallyByExamId(examId);
+        insertLinks(examId, refs, operator, tenant);
+    }
+
+    /** 解析请求里的题目引用：显式 subjects / 兼容 subjectIds（按单选）/ 随机抽题；题型合法 + 去重保序 + 至少 1 题 */
+    private List<SubjectRef> resolveSubjects(PaperSaveRequest req) {
+        List<SubjectRef> raw = new ArrayList<>();
+        if (req.getSubjects() != null && !req.getSubjects().isEmpty()) {
+            raw.addAll(req.getSubjects());
+        } else if (req.getSubjectIds() != null && !req.getSubjectIds().isEmpty()) {
+            req.getSubjectIds().forEach(id -> raw.add(new SubjectRef(QuestionType.CHOICE, id)));
+        } else if (req.getRandomCount() != null && req.getRandomCount() > 0) {
+            raw.addAll(randomPick(req.getRandomCount()));
+        }
+        // 校验题型合法 + 同一题只保留一次（去重保序），避免同一份卷面出现重复题、总分翻倍
+        Map<String, SubjectRef> unique = new LinkedHashMap<>();
+        for (SubjectRef ref : raw) {
+            int t = ref.getType() == null ? 0 : ref.getType();
+            if (t < 0 || t > 4) {
+                throw BizException.of("不支持的题型：" + t);
+            }
+            if (ref.getId() == null) {
+                throw BizException.of("题目编号不能为空");
+            }
+            unique.putIfAbsent(t + "#" + ref.getId(), new SubjectRef(t, ref.getId()));
+        }
+        List<SubjectRef> refs = new ArrayList<>(unique.values());
+        if (refs.isEmpty()) {
+            throw BizException.of("试卷至少要有一道题");
+        }
+        return refs;
+    }
+
+    /** 校验每道题都存在并按题库分值重算卷面总分 */
+    private int sumScore(List<SubjectRef> refs) {
+        int totalScore = 0;
+        for (SubjectRef ref : refs) {
+            QuestionVO q = questionGateway.get(ref.getType() == null ? 0 : ref.getType(), ref.getId());
+            if (q == null) {
+                throw BizException.of("题目不存在：" + ref);
+            }
+            totalScore += q.getScore() == null ? 5 : q.getScore();
+        }
+        return totalScore;
+    }
+
+    private void insertLinks(Long examId, List<SubjectRef> refs, String operator, String tenant) {
         int sort = 0;
         for (SubjectRef ref : refs) {
             ExamExaminationSubject link = new ExamExaminationSubject();
-            link.setExaminationId(exam.getId());
+            link.setExaminationId(examId);
             link.setSubjectId(ref.getId());
             link.setSubjectType(ref.getType() == null ? 0 : ref.getType());
             link.setSort(++sort);
@@ -283,7 +449,6 @@ public class PaperService {
             link.setIsDeleted(0);
             examSubjectMapper.insert(link);
         }
-        return exam.getId();
     }
 
     /** 随机抽题：向题库服务要一批单选题 id（题库不在本服务，不能自己 select） */
@@ -431,7 +596,14 @@ public class PaperService {
                 paperClassMapper.insert(pc);
                 inserted.add(cid);
             } catch (DuplicateKeyException dup) {
-                // 并发重复发布：唯一键兜底，视为已绑定、不再发通知
+                // 唯一键 uk_paper_class(examination_id, class_id) 不区分 is_deleted：
+                // 「撤回后再发布同一班级」时 insert 会撞到已逻辑删除的旧行 → 把它复活为有效绑定（否则被静默吞掉、变成 0 班 0 人）。
+                // 复活成功 = 本次确实新增了绑定（照常通知）；复活 0 行 = 并发重复发布，按已绑定幂等跳过、不重复通知。
+                String className = classInfo.get(cid).getClassName();
+                int revived = paperClassMapper.reviveDeleted(examId, cid, className, operator, now);
+                if (revived > 0) {
+                    inserted.add(cid);
+                }
             }
         }
         newly = inserted;
@@ -443,6 +615,10 @@ public class PaperService {
         }
 
         int classCount = bound.size() + newly.size();
+        if (classCount <= 0) {
+            // 兜底：绝不允许「已发布但 0 个班级」的卷落库（学生看不到、教师以为发成功）
+            throw BizException.of("发布失败：未能绑定到任何班级，请重试");
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("examId", examId);
         out.put("status", exam.getStatus());
@@ -581,6 +757,25 @@ public class PaperService {
             }
         }
         return false;
+    }
+
+    /**
+     * R5 成绩可见性：该生所在班级里，本卷是否有「已发布成绩」的绑定（exam_paper_class.score_released=1）。
+     * 学生端交卷后/我的成绩/复盘都靠它决定是否展示分数与正确答案；教师/管理员不受此限。
+     */
+    public boolean scoreReleasedTo(Long examId, Long userId) {
+        if (examId == null || userId == null) {
+            return false;
+        }
+        List<Long> my = safeMyClassIds(userId);
+        if (my.isEmpty()) {
+            return false;
+        }
+        Long cnt = paperClassMapper.selectCount(new LambdaQueryWrapper<ExamPaperClass>()
+                .eq(ExamPaperClass::getExaminationId, examId)
+                .eq(ExamPaperClass::getScoreReleased, 1)
+                .in(ExamPaperClass::getClassId, my));
+        return cnt != null && cnt > 0;
     }
 
     // ------------------------------------------------------------ 权限辅助

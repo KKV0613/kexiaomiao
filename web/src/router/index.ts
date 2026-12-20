@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { examLocked, examLockPath } from '@/utils/examLock'
 
 /** 角色编码：role_admin 管理员 / role_teacher 教师 / role_student 学生 */
 const ADMIN = 'role_admin'
@@ -79,20 +81,20 @@ const router = createRouter({
           path: 'papers',
           name: 'papers',
           component: () => import('@/views/PaperList.vue'),
-          meta: { title: '试卷与考试' }
+          meta: { title: '试卷与考试', roles: [TEACHER, STUDENT] }
         },
         {
           // 参加考试：仅学生（教师不参加自己出的卷，管理员只做后台管理）
           path: 'papers/:id/take',
           name: 'paper-take',
           component: () => import('@/views/ExamTake.vue'),
-          meta: { title: '在线答题', roles: [STUDENT] }
+          meta: { title: '在线答题', roles: [STUDENT], immersive: true }
         },
         {
           path: 'records',
           name: 'records',
           component: () => import('@/views/MyRecords.vue'),
-          meta: { title: '成绩' }
+          meta: { title: '成绩', roles: [TEACHER, STUDENT] }
         },
         {
           // R2 学生：我的课表（按行政班）+ 一键加入本班教学班
@@ -128,6 +130,11 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  // 沉浸式考场：作答中拦截一切离开跳转（只有交卷成功才解锁）
+  if (examLocked.value && to.path !== examLockPath.value) {
+    ElMessage.warning('考试进行中，交卷后才能离开')
+    return { path: examLockPath.value, replace: true }
+  }
   const token = localStorage.getItem('kxm_token')
   if (!to.meta.public && !token) {
     return { path: '/login', query: { redirect: to.fullPath } }

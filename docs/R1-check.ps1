@@ -1,4 +1,4 @@
-# R1 验收（接口层）：教务基础 —— 行政班 / 学生分班 / 排课（授课任务）/ 我的授课 / 学生课表
+﻿# R1 验收（接口层）：教务基础 —— 行政班 / 学生分班 / 排课（授课任务）/ 我的授课 / 学生课表
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File docs\R1-check.ps1
 $ErrorActionPreference = 'Stop'
 $gw = 'http://127.0.0.1:8899/api'

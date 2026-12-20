@@ -205,13 +205,13 @@ onMounted(load)
   margin: 0 0 6px;
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: #262b27;
 }
 .page-desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.7;
-  color: #7b8794;
+  color: #7c7c6f;
   max-width: 760px;
 }
 .inline-link {
@@ -226,8 +226,8 @@ onMounted(load)
 .w-180 { width: 180px; }
 
 .tt-card {
-  background: #fff;
-  border: 1px solid #eef1f6;
+  background: #fdfbf5;
+  border: 1px solid #f0eadc;
   border-radius: 16px;
   padding: 14px 16px 16px;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
@@ -238,9 +238,9 @@ onMounted(load)
   gap: 16px;
   padding-bottom: 12px;
   margin-bottom: 6px;
-  border-bottom: 1px solid #f1f4f9;
+  border-bottom: 1px solid #f0eadc;
   font-size: 12.5px;
-  color: #7b8794;
+  color: #7c7c6f;
   flex-wrap: wrap;
 }
 .lg {
@@ -254,12 +254,12 @@ onMounted(load)
   border-radius: 50%;
   display: inline-block;
 }
-.dot.joined { background: #16a34a; }
-.dot.open { background: #4f46e5; }
-.dot.idle { background: #cbd5e1; }
+.dot.joined { background: #4f7a5a; }
+.dot.open { background: #2f4a3f; }
+.dot.idle { background: #e0d7c4; }
 .lg-count {
   margin-left: auto;
-  color: #94a3b8;
+  color: #8b8a7e;
 }
 
 .tt-grid {
@@ -274,9 +274,9 @@ onMounted(load)
   text-align: center;
   font-size: 13px;
   font-weight: 650;
-  color: #4b5563;
+  color: #4b544c;
   padding: 8px 0;
-  background: #fafbfe;
+  background: #f6f1e5;
   border-radius: 8px;
 }
 .tt-sec {
@@ -285,18 +285,18 @@ onMounted(load)
   align-items: center;
   justify-content: center;
   gap: 2px;
-  background: #fafbfe;
+  background: #f6f1e5;
   border-radius: 8px;
   padding: 6px 0;
 }
 .sec-idx {
   font-size: 12.5px;
   font-weight: 650;
-  color: #4b5563;
+  color: #4b544c;
 }
 .sec-time {
   font-size: 10.5px;
-  color: #a8b3c2;
+  color: #b3ab99;
 }
 .tt-cell {
   min-height: 86px;
@@ -305,8 +305,8 @@ onMounted(load)
   gap: 6px;
   padding: 4px;
   border-radius: 10px;
-  background: #fdfdff;
-  border: 1px dashed #f0f3f9;
+  background: #fdfbf5;
+  border: 1px dashed #f0eadc;
 }
 
 .tt-item {
@@ -316,26 +316,26 @@ onMounted(load)
   gap: 2px;
   padding: 8px 10px;
   border-radius: 10px;
-  border-left: 3px solid #cbd5e1;
-  background: #f8fafc;
+  border-left: 3px solid #e0d7c4;
+  background: #f6f1e5;
 }
 .tt-item.joined {
-  border-left-color: #16a34a;
-  background: #f2fbf5;
+  border-left-color: #4f7a5a;
+  background: #eef1ed;
 }
 .tt-item.open {
-  border-left-color: #4f46e5;
-  background: #f5f7ff;
+  border-left-color: #2f4a3f;
+  background: #f3ecdb;
 }
 .ti-name {
   font-size: 13px;
   font-weight: 650;
-  color: #1f2d3d;
+  color: #262b27;
   line-height: 1.35;
 }
 .ti-meta {
   font-size: 11.5px;
-  color: #8a93a8;
+  color: #8b8a7e;
   line-height: 1.4;
 }
 .ti-foot {
@@ -343,11 +343,11 @@ onMounted(load)
 }
 .ti-state {
   font-size: 11.5px;
-  color: #16a34a;
+  color: #4f7a5a;
   font-weight: 550;
 }
 .ti-state.muted {
-  color: #a8b3c2;
+  color: #b3ab99;
   font-weight: 400;
 }
 
@@ -358,8 +358,8 @@ onMounted(load)
 /* 清单 */
 .list-card {
   margin-top: 14px;
-  background: #fff;
-  border: 1px solid #eef1f6;
+  background: #fdfbf5;
+  border: 1px solid #f0eadc;
   border-radius: 16px;
   padding: 12px 16px 6px;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
@@ -367,9 +367,9 @@ onMounted(load)
 .lc-head {
   font-size: 13.5px;
   font-weight: 650;
-  color: #1f2d3d;
+  color: #262b27;
   padding-bottom: 8px;
-  border-bottom: 1px solid #f1f4f9;
+  border-bottom: 1px solid #f0eadc;
 }
 .lc-list {
   list-style: none;
@@ -381,7 +381,7 @@ onMounted(load)
   align-items: center;
   gap: 14px;
   padding: 10px 2px;
-  border-bottom: 1px dashed #f2f5fa;
+  border-bottom: 1px dashed #f3eee2;
   font-size: 13px;
 }
 .lc-row:last-child {
@@ -391,16 +391,16 @@ onMounted(load)
   flex: 0 0 auto;
   min-width: 140px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: #262b27;
 }
 .lc-teacher {
   flex: 0 0 auto;
   min-width: 90px;
-  color: #6b7a90;
+  color: #7c7c6f;
 }
 .lc-term {
   flex: 1;
-  color: #a8b3c2;
+  color: #b3ab99;
   font-size: 12px;
 }
 .lc-status {

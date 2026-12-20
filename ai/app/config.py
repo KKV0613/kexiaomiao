@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     # 实测 qwen3:4b 走 reasoning_effort=none 生成 1024 token 约 110~150s，留余量到 240s
     local_timeout: int = 240
 
+    # ---- R5-4 · AI 评分可靠性 ----
+    # 云端评分做二次复评（分差 >= max(1, 满分20%) 标 low confidence 交教师重点复核）
+    score_double_check: bool = True
+    # 本地降级模型（轻薄本 CPU）单次评分即可，避免一次批改等太久
+    score_local_double_check: bool = False
+
     # 向量化：本机 Ollama 原生接口
     embed_base_url: str = "http://127.0.0.1:11434"
     embed_model: str = "qwen3-embedding:4b"

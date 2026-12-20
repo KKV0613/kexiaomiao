@@ -1,4 +1,4 @@
-# P1-6 one-click full regression entry.
+﻿# P1-6 one-click full regression entry.
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File docs\all-check.ps1
 #   ... -List                       # show suite list

@@ -1,4 +1,4 @@
-# F1 infra check. Usage: powershell -File docs\infra-check.ps1 [-Vm 192.168.100.128]
+﻿# F1 infra check. Usage: powershell -File docs\infra-check.ps1 [-Vm 192.168.100.128]
 param([string]$Vm = "192.168.100.128")
 
 $pass = 0; $fail = 0

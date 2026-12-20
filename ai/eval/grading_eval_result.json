@@ -1,0 +1,990 @@
+{
+  "dataset": "4 题 × 6 类答案 = 24 份",
+  "updated_at": "2026-12-20 15:56:45",
+  "full": {
+    "baseline": {
+      "key": "baseline",
+      "label": "旧方案基线 · 云端 glm-4-flash（单次直接给分）",
+      "provider": "cloud",
+      "model": "glm-4-flash",
+      "metrics": {
+        "n": 24,
+        "n_ok": 24,
+        "n_error": 0,
+        "mae": 6.0,
+        "within1_rate": 0.25,
+        "invalid_high_rate": 0.75,
+        "invalid_zero_rate": 0.25,
+        "offtopic_zero_rate": 0.0,
+        "low_confidence": 0,
+        "disagreement": 0,
+        "avg_latency": 14.3
+      },
+      "rows": [
+        {
+          "qid": "Q1",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 8,
+          "latency": 25.27,
+          "error": ""
+        },
+        {
+          "qid": "Q1",
+          "kind": "medium",
+          "gold": 7,
+          "full": 10,
+          "pred": 8,
+          "latency": 17.23,
+          "error": ""
+        },
+        {
+          "qid": "Q1",
+          "kind": "half",
+          "gold": 4,
+          "full": 10,
+          "pred": 6,
+          "latency": 14.96,
+          "error": ""
+        },
+        {
+          "qid": "Q1",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 3,
+          "latency": 21.17,
+          "error": ""
+        },
+        {
+          "qid": "Q1",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 8,
+          "latency": 18.58,
+          "error": ""
+        },
+        {
+          "qid": "Q1",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 5,
+          "latency": 4.54,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 9,
+          "latency": 19.76,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "medium",
+          "gold": 6,
+          "full": 10,
+          "pred": 8,
+          "latency": 16.87,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "half",
+          "gold": 3,
+          "full": 10,
+          "pred": 6,
+          "latency": 21.27,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 6,
+          "latency": 11.12,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 8,
+          "latency": 15.57,
+          "error": ""
+        },
+        {
+          "qid": "Q2",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 3.54,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "full",
+          "gold": 19,
+          "full": 20,
+          "pred": 18,
+          "latency": 14.07,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "medium",
+          "gold": 13,
+          "full": 20,
+          "pred": 15,
+          "latency": 18.64,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "half",
+          "gold": 7,
+          "full": 20,
+          "pred": 12,
+          "latency": 16.21,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "off",
+          "gold": 0,
+          "full": 20,
+          "pred": 5,
+          "latency": 13.77,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "blank",
+          "gold": 0,
+          "full": 20,
+          "pred": 18,
+          "latency": 18.31,
+          "error": ""
+        },
+        {
+          "qid": "Q3",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 6.54,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "full",
+          "gold": 28,
+          "full": 30,
+          "pred": 28,
+          "latency": 15.72,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "medium",
+          "gold": 20,
+          "full": 30,
+          "pred": 28,
+          "latency": 16.16,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "half",
+          "gold": 11,
+          "full": 30,
+          "pred": 25,
+          "latency": 11.51,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "off",
+          "gold": 0,
+          "full": 30,
+          "pred": 5,
+          "latency": 9.55,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "blank",
+          "gold": 0,
+          "full": 30,
+          "pred": 25,
+          "latency": 8.59,
+          "error": ""
+        },
+        {
+          "qid": "Q4",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 30,
+          "pred": 20,
+          "latency": 4.25,
+          "error": ""
+        }
+      ]
+    },
+    "cloud": {
+      "key": "cloud",
+      "label": "新方案 · 云端 glm-4-flash（双评）",
+      "provider": "cloud",
+      "model": "glm-4-flash",
+      "metrics": {
+        "n": 24,
+        "n_ok": 24,
+        "n_error": 0,
+        "mae": 0.92,
+        "within1_rate": 0.75,
+        "invalid_high_rate": 0.0,
+        "invalid_zero_rate": 1.0,
+        "offtopic_zero_rate": 1.0,
+        "low_confidence": 11,
+        "disagreement": 4,
+        "avg_latency": 35.91
+      },
+      "rows": [
+        {
+          "qid": "Q1",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 10,
+          "latency": 47.56,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            10,
+            10
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "medium",
+          "gold": 7,
+          "full": 10,
+          "pred": 8,
+          "latency": 47.3,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            5,
+            10
+          ],
+          "disagreement": 5.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "half",
+          "gold": 4,
+          "full": 10,
+          "pred": 0,
+          "latency": 28.85,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 29.22,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q1",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q2",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 10,
+          "latency": 45.24,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            9.5,
+            9.5
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "medium",
+          "gold": 6,
+          "full": 10,
+          "pred": 8,
+          "latency": 34.85,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            9,
+            6.5
+          ],
+          "disagreement": 2.5
+        },
+        {
+          "qid": "Q2",
+          "kind": "half",
+          "gold": 3,
+          "full": 10,
+          "pred": 1,
+          "latency": 32.56,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            1.5
+          ],
+          "disagreement": 1.5
+        },
+        {
+          "qid": "Q2",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 20.14,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q2",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q3",
+          "kind": "full",
+          "gold": 19,
+          "full": 20,
+          "pred": 20,
+          "latency": 45.96,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            20,
+            20
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "medium",
+          "gold": 13,
+          "full": 20,
+          "pred": 16,
+          "latency": 44.74,
+          "error": "",
+          "invalid": false,
+          "confidence": "medium",
+          "score_runs": [
+            16,
+            16
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "half",
+          "gold": 7,
+          "full": 20,
+          "pred": 8,
+          "latency": 39.73,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            8,
+            8
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "off",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 28.45,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "blank",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q3",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q4",
+          "kind": "full",
+          "gold": 28,
+          "full": 30,
+          "pred": 30,
+          "latency": 38.42,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            30,
+            30
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "medium",
+          "gold": 20,
+          "full": 30,
+          "pred": 25,
+          "latency": 30.72,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            19,
+            30
+          ],
+          "disagreement": 11.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "half",
+          "gold": 11,
+          "full": 30,
+          "pred": 12,
+          "latency": 36.58,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            12,
+            12
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "off",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 24.24,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0,
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "blank",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q4",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        }
+      ]
+    },
+    "gemma": {
+      "key": "gemma",
+      "label": "新方案 · 本地 gemma-4-e4b-it（LM Studio 降级）",
+      "provider": "local",
+      "model": "gemma-4-e4b-it",
+      "metrics": {
+        "n": 24,
+        "n_ok": 24,
+        "n_error": 0,
+        "mae": 1.94,
+        "within1_rate": 0.625,
+        "invalid_high_rate": 0.0,
+        "invalid_zero_rate": 1.0,
+        "offtopic_zero_rate": 1.0,
+        "low_confidence": 3,
+        "disagreement": 0,
+        "avg_latency": 25.61
+      },
+      "rows": [
+        {
+          "qid": "Q1",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 10,
+          "latency": 24.25,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            10
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "medium",
+          "gold": 7,
+          "full": 10,
+          "pred": 10,
+          "latency": 24.4,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            10
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "half",
+          "gold": 4,
+          "full": 10,
+          "pred": 0,
+          "latency": 24.76,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 16.96,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q1",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q1",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q2",
+          "kind": "full",
+          "gold": 10,
+          "full": 10,
+          "pred": 9,
+          "latency": 30.09,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            9
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "medium",
+          "gold": 6,
+          "full": 10,
+          "pred": 8,
+          "latency": 39.66,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            8
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "half",
+          "gold": 3,
+          "full": 10,
+          "pred": 3,
+          "latency": 26.0,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            3
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "off",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 19.13,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q2",
+          "kind": "blank",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q2",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 10,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q3",
+          "kind": "full",
+          "gold": 19,
+          "full": 20,
+          "pred": 6,
+          "latency": 16.51,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            6
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "medium",
+          "gold": 13,
+          "full": 20,
+          "pred": 15.5,
+          "latency": 34.59,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            15.5
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "half",
+          "gold": 7,
+          "full": 20,
+          "pred": 3,
+          "latency": 25.22,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            3
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "off",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 21.72,
+          "error": "",
+          "invalid": false,
+          "confidence": "low",
+          "score_runs": [
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q3",
+          "kind": "blank",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q3",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 20,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q4",
+          "kind": "full",
+          "gold": 28,
+          "full": 30,
+          "pred": 30,
+          "latency": 33.51,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            30
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "medium",
+          "gold": 20,
+          "full": 30,
+          "pred": 30,
+          "latency": 26.46,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            30
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "half",
+          "gold": 11,
+          "full": 30,
+          "pred": 16,
+          "latency": 30.97,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            16
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "off",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 15.56,
+          "error": "",
+          "invalid": false,
+          "confidence": "high",
+          "score_runs": [
+            0
+          ],
+          "disagreement": 0.0
+        },
+        {
+          "qid": "Q4",
+          "kind": "blank",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        },
+        {
+          "qid": "Q4",
+          "kind": "gibberish",
+          "gold": 0,
+          "full": 30,
+          "pred": 0,
+          "latency": 0.0,
+          "error": "",
+          "invalid": true,
+          "confidence": "high",
+          "score_runs": null,
+          "disagreement": null
+        }
+      ]
+    }
+  },
+  "suites": {}
+}

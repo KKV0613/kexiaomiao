@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
 from .embed import EmbedError, embed
+from .grading import RUBRIC_VERSION, _extract_score_json
+from .grading import score_answer as reliable_score_answer
 from .kb import ingest as kb_ingest
 from .kb import parse as kb_parse
 from .llm import LLMError, active_profile, chat
@@ -174,45 +176,27 @@ async def v1_qa(req: QARequest) -> dict[str, Any]:
 
 @app.post("/v1/score")
 async def v1_score(req: ScoreRequest) -> dict[str, Any]:
-    """主观题评分（rubric 结构化输出）。P3 接异步队列 + 教师复批。"""
-    rubric_prompt = (
-        "你是严谨的课程阅卷老师。请按以下维度给学生答案打分，并只输出 JSON：\n"
-        '{"score": 数字, "dimensions": {"知识准确": 数字, "逻辑完整": 数字, "表达规范": 数字}, '
-        '"comment": "评语", "suggestion": "改进建议"}\n'
-        f"满分：{req.total_score} 分。\n"
-        f"题目：{req.question}\n参考答案：{req.reference_answer}\n学生答案：{req.student_answer}"
-    )
+    """主观题可靠评分：无效答案拦截 + 踩点给分（证据引用）+ 结构化 JSON + 置信度/双评。"""
+    profile = active_profile()
+    provider = str(profile.get("provider", ""))
+    if provider == "mock":
+        return {"code": 500, "msg": "AI 服务处于 mock 模式，未接入真实模型，无法评分", "data": None}
+    double_check = bool(settings.score_double_check) and "local" not in provider
+    if "local" in provider:
+        double_check = bool(settings.score_local_double_check)
     try:
-        result = await chat(
-            [{"role": "system", "content": "你只输出合法 JSON，不要任何解释性文字。"},
-             {"role": "user", "content": rubric_prompt}],
-            temperature=0.0,
-            max_tokens=800,
+        data = await reliable_score_answer(
+            req.question, req.reference_answer, req.student_answer, req.total_score,
+            provider=provider, model=str(profile.get("model", "")), double_check=double_check,
         )
     except LLMError as e:
         return {"code": 500, "msg": str(e), "data": None}
-
-    try:
-        parsed = _parse_score_json(result["content"])
-        raw_score = float(parsed.get("score"))
     except Exception as e:
-        logger.warning("v1_score 解析评分结果失败: %s raw=%r", e, (result.get("content") or "")[:300])
-        return {"code": 500, "msg": "评分模型返回格式异常，请稍后重试", "data": None}
-
-    # 分数兜底收敛到 [0, total_score]，不让模型越界分数落到调用方
-    score = max(0.0, min(float(req.total_score), raw_score))
-    score = int(score) if score == int(score) else round(score, 1)
-    dims = parsed.get("dimensions") if isinstance(parsed.get("dimensions"), dict) else {}
-    return {"code": 200, "msg": "ok", "data": {
-        "raw": result["content"],
-        "score": score,
-        "dimensions": dims,
-        "comment": str(parsed.get("comment") or "").strip(),
-        "suggestion": str(parsed.get("suggestion") or "").strip(),
-        "provider": result["provider"],
-        "model": result["model"],
-        "human_review_required": True,
-    }}
+        logger.exception("v1_score 评分异常: %s", e)
+        return {"code": 500, "msg": f"评分失败：{type(e).__name__}: {str(e)[:160]}", "data": None}
+    data["rubric_version"] = RUBRIC_VERSION
+    data["human_review_required"] = True
+    return {"code": 200, "msg": "ok", "data": data}
 
 
 class EmbedRequest(BaseModel):

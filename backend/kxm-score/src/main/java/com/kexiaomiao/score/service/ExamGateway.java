@@ -51,6 +51,34 @@ public class ExamGateway {
         }
     }
 
+    /**
+     * R5 成绩发布状态：该生所在班级是否已发布本卷成绩。
+     * 查不到/服务异常时按「未发布」处理（fail-closed，宁可暂不展示也不提前泄分）。
+     */
+    public boolean scoreReleased(Long examId, Long userId) {
+        if (examId == null || userId == null) {
+            return false;
+        }
+        try {
+            Result<Boolean> r = examClient.scoreReleased(examId, userId);
+            return r != null && Boolean.TRUE.equals(r.getData());
+        } catch (Exception e) {
+            log.warn("调用测验服务查成绩发布状态失败 examId={} userId={} : {}", examId, userId, e.getMessage());
+            return false;
+        }
+    }
+
+    /** R5-3 成绩发布台：取教师（或管理员全部）可发布的试卷×班级绑定；失败直接抛服务不可用，避免误判为空 */
+    public List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO> scoreConsole(Long teacherId, boolean admin) {
+        try {
+            Result<List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO>> r = examClient.scoreConsole(teacherId, admin);
+            return r == null || r.getData() == null ? Collections.emptyList() : r.getData();
+        } catch (Exception e) {
+            log.warn("调用测验服务取成绩发布台失败 teacherId={} : {}", teacherId, e.getMessage());
+            throw BizException.serviceUnavailable("考试服务暂不可用，请稍后重试");
+        }
+    }
+
     /** 批量取试卷（成绩列表显示试卷名，一次调用解决，避免 N+1） */
     public Map<Long, ExamInnerDTO> batch(List<Long> examIds) {
         if (examIds == null || examIds.isEmpty()) {

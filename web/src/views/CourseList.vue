@@ -280,7 +280,7 @@ onMounted(async () => {
 
 .cname {
   font-weight: 600;
-  color: #0f172a;
+  color: #262b27;
 }
 
 .tag {
@@ -288,12 +288,12 @@ onMounted(async () => {
 }
 
 .muted {
-  color: #94a3b8;
+  color: #8b8a7e;
 }
 
 .hint {
   margin: 0;
   font-size: 12px;
-  color: #64748b;
+  color: #64685e;
 }
 </style>

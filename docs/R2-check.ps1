@@ -1,4 +1,4 @@
-# R2 验收（接口层）：教师注册/改密、教师可见性、学生课表、教师授课/开班、按行政班入班、学生管理（状态/重置密码）、导入模板
+﻿# R2 验收（接口层）：教师注册/改密、教师可见性、学生课表、教师授课/开班、按行政班入班、学生管理（状态/重置密码）、导入模板
 # 用法：pwsh -NoProfile -File docs\R2-check.ps1   （或 powershell -ExecutionPolicy Bypass -File docs\R2-check.ps1）
 $ErrorActionPreference = 'Stop'
 $gw = 'http://127.0.0.1:8899/api'

@@ -172,17 +172,17 @@ onBeforeUnmount(() => {
 }
 
 .err {
-  color: #dc2626;
+  color: #8f3b3b;
   font-size: 12px;
 }
 
 .ok {
-  color: #059669;
+  color: #4f7a5a;
   font-size: 12px;
 }
 
 .muted {
-  color: #6b7280;
+  color: #64685e;
   font-size: 12px;
 }
 

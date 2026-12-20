@@ -675,7 +675,7 @@ h2 {
 }
 
 .desc {
-  color: #6b7280;
+  color: #64685e;
   font-size: 13px;
   margin: 0 0 16px;
 }
@@ -707,17 +707,17 @@ h2 {
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e0d7c4;
   border-radius: 10px;
-  background: #f8fafc;
+  background: #f6f1e5;
 }
 
 .ch-idx {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #6366f1, #22d3ee);
-  color: #fff;
+  background: linear-gradient(135deg, #2f4a3f, #a98854);
+  color: #fdfbf5;
   font-size: 13px;
   font-weight: 600;
   display: flex;
@@ -733,7 +733,7 @@ h2 {
 
 .ch-title {
   font-weight: 600;
-  color: #0f172a;
+  color: #262b27;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -746,7 +746,7 @@ h2 {
 .ch-desc {
   margin-top: 4px;
   font-size: 12px;
-  color: #64748b;
+  color: #64685e;
 }
 
 .ch-ops {
@@ -755,7 +755,7 @@ h2 {
 
 .chunk {
   margin-left: 6px;
-  color: #6b7280;
+  color: #64685e;
   font-size: 12px;
 }
 

@@ -45,12 +45,18 @@
                 <path d="M12 2.5c.8 5.7 3.8 8.7 9.5 9.5-5.7.8-8.7 3.8-9.5 9.5-.8-5.7-3.8-8.7-9.5-9.5 5.7-.8 8.7-3.8 9.5-9.5Z" />
               </svg>
 
-              <div class="cat-bubble bubble--left" :class="{ 'is-visible': hoverCat === 0 }" aria-hidden="true">
+              <div class="cat-bubble bubble--left" :class="{ 'is-visible': hoverCat === 0 && !formBubble }" aria-hidden="true">
                 这题我会！
               </div>
-              <div class="cat-bubble bubble--right" :class="{ 'is-visible': hoverCat === 1 }" aria-hidden="true">
+              <div class="cat-bubble bubble--right" :class="{ 'is-visible': hoverCat === 1 && !formBubble }" aria-hidden="true">
                 重点记下来
               </div>
+              <div
+                class="cat-bubble bubble--form"
+                :class="{ 'is-visible': !!formBubble, 'is-success': formHint === 'success' }"
+                role="status"
+                aria-live="polite"
+              >{{ formBubble }}</div>
             </div>
 
             <div class="sparks-layer" aria-hidden="true">
@@ -158,11 +164,24 @@
                 <span class="brand-name">课小喵</span>
                 <span class="brand-sub">智能课程学习平台</span>
               </div>
+              <div class="reader-id" aria-label="读者证编号 KXM-2026">
+                <span class="reader-id-en">READER'S CARD</span>
+                <span class="reader-id-cn">读者证 · No. KXM-2026</span>
+              </div>
             </header>
 
             <div class="welcome">
-              <h1>欢迎回来</h1>
+              <h1>欢迎回到书斋</h1>
               <p>登录后继续你的课程、考试与问答。</p>
+              <svg class="paw-stamp" viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="28.5" fill="none" stroke="currentColor" stroke-width="2" />
+                <circle cx="32" cy="32" r="24" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2.2 2.6" />
+                <ellipse cx="32" cy="38.5" rx="9.2" ry="7.4" fill="currentColor" />
+                <ellipse cx="21.5" cy="29.5" rx="3.6" ry="4.6" fill="currentColor" transform="rotate(-18 21.5 29.5)" />
+                <ellipse cx="28.2" cy="23.8" rx="3.4" ry="4.6" fill="currentColor" transform="rotate(-6 28.2 23.8)" />
+                <ellipse cx="35.8" cy="23.8" rx="3.4" ry="4.6" fill="currentColor" transform="rotate(6 35.8 23.8)" />
+                <ellipse cx="42.5" cy="29.5" rx="3.6" ry="4.6" fill="currentColor" transform="rotate(18 42.5 29.5)" />
+              </svg>
             </div>
 
             <el-form class="login-form" :model="form" label-position="top" @submit.prevent="onSubmit">
@@ -173,6 +192,8 @@
                   placeholder="学号 / 工号"
                   clearable
                   autocomplete="username"
+                  @focus="onFieldFocus('username')"
+                  @blur="onFieldBlur"
                 >
                   <template #prefix>
                     <svg class="field-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -191,6 +212,8 @@
                   show-password
                   placeholder="请输入密码"
                   autocomplete="current-password"
+                  @focus="onFieldFocus('password')"
+                  @blur="onFieldBlur"
                 >
                   <template #prefix>
                     <svg class="field-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -217,18 +240,21 @@
                 <path d="M12 10.8v5.1" />
                 <circle cx="12" cy="7.8" r="1.05" fill="currentColor" stroke="none" />
               </svg>
-              <p>
-                学生账号由学校管理员统一导入（学号 + 初始密码 <strong class="pwd-token">kxm123456</strong>）；忘记密码请联系管理员重置。
+              <p class="help-line">
+                <span>首次登录？初始密码</span>
+                <strong class="pwd-token">kxm123456</strong>
               </p>
             </div>
 
-            <button class="reg-link" type="button" @click="openReg">
-              <span>教师没有账号？</span>
-              <strong>点此注册</strong>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M5 12h13M13 6.5 18.5 12 13 17.5" />
-              </svg>
-            </button>
+            <div class="reg-row">
+              <button class="reg-link" type="button" @click="openReg">
+                <span>教师没有账号？</span>
+                <strong>教师注册</strong>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 12h13M13 6.5 18.5 12 13 17.5" />
+                </svg>
+              </button>
+            </div>
 
             <!-- 演示入口默认隐藏；需要时在 web/.env.local 设 VITE_SHOW_DEMO=1 后重新启动 -->
             <div v-if="showDemo" class="accounts">
@@ -284,7 +310,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -421,6 +447,30 @@ function fill(username: string, password: string) {
   form.password = password
 }
 
+// —— 登录聚焦 / 成功时的猫猫气泡反馈 ——
+type FormHint = '' | 'username' | 'password' | 'success'
+const FORM_BUBBLES: Record<Exclude<FormHint, ''>, string> = {
+  username: '今天也来读书啦',
+  password: '我帮你看着密码哦',
+  success: '请进，今天一起读书吧'
+}
+const formHint = ref<FormHint>('')
+const formBubble = computed(() => (formHint.value ? FORM_BUBBLES[formHint.value] : ''))
+let formHintTimer: number | undefined
+
+function onFieldFocus(kind: 'username' | 'password') {
+  window.clearTimeout(formHintTimer)
+  if (formHint.value === 'success') return
+  formHint.value = kind
+}
+
+function onFieldBlur() {
+  window.clearTimeout(formHintTimer)
+  formHintTimer = window.setTimeout(() => {
+    if (formHint.value !== 'success') formHint.value = ''
+  }, 380)
+}
+
 async function onSubmit() {
   if (!form.username || !form.password) {
     ElMessage.warning('请输入账号和密码')
@@ -431,8 +481,13 @@ async function onSubmit() {
   try {
     await userStore.login(form.username, form.password)
     await userStore.loadProfile()
+    // 登录成功：猫猫道一声“请进”，星星轻爆一下再跳转，让成功反馈看得见
+    window.clearTimeout(formHintTimer)
+    formHint.value = 'success'
+    burstFromCats()
     ElMessage.success('登录成功')
     const redirect = (route.query.redirect as string) || '/dashboard'
+    await new Promise((resolve) => window.setTimeout(resolve, reduceMotion ? 420 : 720))
     router.replace(redirect)
   } catch (e) {
     // 错误提示已在拦截器统一处理
@@ -567,13 +622,9 @@ function onSceneLeave(event: PointerEvent) {
   hoverCat.value = null
 }
 
-function onSceneClick(event: MouseEvent) {
-  if (reduceMotion || !viewportRef.value) return
-  const rect = viewportRef.value.getBoundingClientRect()
-  const x = event.clientX - rect.left
-  const y = event.clientY - rect.top
+function spawnSparks(x: number, y: number, count: number) {
+  if (reduceMotion) return
   const created: Spark[] = []
-  const count = 7
   for (let i = 0; i < count; i += 1) {
     const angle = -Math.PI * 0.86 + (Math.PI * 0.72 * i) / (count - 1) + (Math.random() - 0.5) * 0.2
     const distance = 52 + Math.random() * 56
@@ -595,6 +646,18 @@ function onSceneClick(event: MouseEvent) {
     sparkTimers.delete(timer)
   }, 950)
   sparkTimers.add(timer)
+}
+
+function burstFromCats() {
+  if (!viewportRef.value) return
+  const rect = viewportRef.value.getBoundingClientRect()
+  spawnSparks(rect.width * 0.5, rect.height * 0.28, 11)
+}
+
+function onSceneClick(event: MouseEvent) {
+  if (reduceMotion || !viewportRef.value) return
+  const rect = viewportRef.value.getBoundingClientRect()
+  spawnSparks(event.clientX - rect.left, event.clientY - rect.top, 7)
 }
 
 onMounted(() => {
@@ -629,6 +692,7 @@ onBeforeUnmount(() => {
   window.clearInterval(idleInterval)
   window.clearTimeout(idleTimer)
   window.clearTimeout(bubbleTimer)
+  window.clearTimeout(formHintTimer)
   sparkTimers.forEach((timer) => window.clearTimeout(timer))
   sparkTimers.clear()
 })
@@ -693,13 +757,13 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1300px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 36px 32px;
+  padding: 40px;
   display: grid;
-  grid-template-columns: minmax(0, 548px) 404px;
-  gap: clamp(34px, 4.4vw, 60px);
+  grid-template-columns: minmax(0, 620px) 440px;
+  gap: clamp(44px, 4.8vw, 76px);
   align-items: center;
   justify-content: center;
 }
@@ -1049,6 +1113,26 @@ onBeforeUnmount(() => {
   top: 14%;
 }
 
+.bubble--form {
+  left: 50%;
+  top: 8.5%;
+  z-index: 5;
+  padding: 8px 13px;
+  border-color: #2f4a3f;
+  color: #22382f;
+  letter-spacing: 0.06em;
+}
+
+.cat-bubble.is-success {
+  background: #f7f2df;
+  border-color: #2f4a3f;
+  color: #22382f;
+}
+
+.cat-bubble.is-success::after {
+  background: #f7f2df;
+}
+
 .hint-pill {
   margin-left: auto;
   display: inline-flex;
@@ -1126,45 +1210,47 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 404px;
+  max-width: 440px;
   min-width: 0;
 }
 
 .auth-stack {
   position: relative;
   width: 100%;
-  max-width: 404px;
+  max-width: 440px;
 }
 
 .login-panel {
   position: relative;
   z-index: 1;
   width: 100%;
-  padding: 32px 34px 26px;
-  border-radius: 4px;
-  background: #fcf9f3;
+  padding: 34px 36px 24px;
+  border: 1px solid #d8ccb6;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #fdfbf6 0%, #fbf7ee 100%);
   box-shadow:
-    0 32px 74px -40px rgba(42, 38, 28, 0.5),
-    0 8px 22px -14px rgba(42, 38, 28, 0.16);
+    0 34px 78px -42px rgba(42, 38, 28, 0.52),
+    0 10px 24px -16px rgba(42, 38, 28, 0.18);
 }
 
+/* 深绿书脊式顶条 */
 .login-panel::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  height: 3px;
+  height: 6px;
   border-radius: 4px 4px 0 0;
-  background: var(--berry);
+  background: linear-gradient(90deg, #243a31 0%, #2f4a3f 55%, #3c5a4c 100%);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 13px;
-  padding-bottom: 16px;
-  border-bottom: 3px double #d8cebb;
+  padding-bottom: 15px;
+  border-bottom: 1px dashed #cfc2aa;
 }
 
 .brand-mark {
@@ -1203,9 +1289,40 @@ onBeforeUnmount(() => {
   letter-spacing: 0.14em;
 }
 
+.reader-id {
+  margin-left: auto;
+  padding-left: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.reader-id-en {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  color: var(--brass);
+}
+
+.reader-id-cn {
+  font-family: var(--serif);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+  color: #5e6259;
+}
+
 .welcome {
+  position: relative;
   margin-top: 20px;
   margin-bottom: 16px;
+  padding-right: 72px;
 }
 
 .welcome h1 {
@@ -1224,6 +1341,19 @@ onBeforeUnmount(() => {
   line-height: 1.65;
   color: var(--ink-soft);
   letter-spacing: 0.01em;
+}
+
+/* 猫爪借阅章 */
+.paw-stamp {
+  position: absolute;
+  right: 2px;
+  top: -4px;
+  width: 58px;
+  height: 58px;
+  color: #9a4b45;
+  opacity: 0.58;
+  transform: rotate(-9deg);
+  pointer-events: none;
 }
 
 .login-form :deep(.el-form-item) {
@@ -1385,23 +1515,20 @@ onBeforeUnmount(() => {
 }
 
 .foot-note {
-  margin-top: 16px;
-  padding: 11px 0 0;
+  margin-top: 14px;
+  padding: 10px 0 0;
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border-top: 1px solid #ded4c1;
-  border-radius: 0;
-  background: transparent;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px dashed #d4c8b3;
   color: var(--ink-soft);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.5;
 }
 
 .foot-icon {
-  width: 16px;
-  height: 16px;
-  margin-top: 3px;
+  width: 15px;
+  height: 15px;
   flex: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -1411,6 +1538,13 @@ onBeforeUnmount(() => {
 
 .foot-note p {
   margin: 0;
+}
+
+.help-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .pwd-token {
@@ -1426,37 +1560,44 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.reg-link {
-  width: 100%;
-  margin-top: 12px;
-  padding: 10px 12px;
+/* 教师注册：降级为卡片底部右侧文字链 */
+.reg-row {
   display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.reg-link {
+  width: auto;
+  margin: 0;
+  padding: 4px 2px;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid #c9bea8;
-  border-radius: 3px;
+  justify-content: flex-end;
+  gap: 4px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  color: #39423c;
+  color: #6b6d62;
   font-family: var(--serif);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
   cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease,
-    color 0.2s ease;
+  transition: color 0.2s ease;
 }
 
 .reg-link strong {
+  padding-bottom: 1px;
+  border-bottom: 1px solid rgba(122, 48, 56, 0.34);
   color: var(--oxblood);
   font-weight: 700;
+  transition: border-color 0.2s ease;
 }
 
 .reg-link svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   color: var(--oxblood);
   stroke: currentColor;
   stroke-width: 1.8;
@@ -1466,8 +1607,11 @@ onBeforeUnmount(() => {
 }
 
 .reg-link:hover {
-  border-color: #8fa594;
-  background: #f5f1e7;
+  color: #39423c;
+}
+
+.reg-link:hover strong {
+  border-color: var(--oxblood);
 }
 
 .reg-link:hover svg {
@@ -1573,15 +1717,21 @@ onBeforeUnmount(() => {
 }
 
 /* —— 响应式 —— */
-@media (max-width: 1020px) {
+@media (max-width: 1220px) {
   .login-shell {
-    padding: 32px 26px;
-    grid-template-columns: minmax(0, 1fr) 388px;
-    gap: 32px;
+    max-width: 1080px;
+    padding: 36px 30px;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 36px;
+  }
+
+  .auth-column,
+  .auth-stack {
+    max-width: 400px;
   }
 
   .login-panel {
-    padding: 28px 28px 22px;
+    padding: 30px 30px 22px;
   }
 }
 

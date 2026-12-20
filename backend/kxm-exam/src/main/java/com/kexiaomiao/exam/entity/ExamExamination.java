@@ -1,6 +1,7 @@
 package com.kexiaomiao.exam.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -38,4 +39,14 @@ public class ExamExamination extends BaseAudit {
     private Integer source;
     private String sourceFile;
     private Integer sort;
+
+    /** 学生端列表：我在这张卷上的状态 0 未开始 / 1 作答中 / 2 已完成（非表字段，仅 page 接口回填） */
+    @TableField(exist = false)
+    private Integer myState;
+    /** 学生端列表：进行中的答卷 id（用于「继续答题」） */
+    @TableField(exist = false)
+    private Long myRecordId;
+    /** 学生端列表：我的成绩是否已发布（已完成且老师已发布才可看成绩） */
+    @TableField(exist = false)
+    private Boolean myScoreReleased;
 }

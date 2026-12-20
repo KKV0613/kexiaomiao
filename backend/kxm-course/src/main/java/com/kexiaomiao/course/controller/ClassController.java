@@ -56,6 +56,13 @@ public class ClassController {
         return Result.ok(classService.members(classId));
     }
 
+    /** R5-3 班级名单（到课册）：已加入 + 未加入（行政班名单对比） */
+    @GetMapping("/class/{classId}/roster")
+    @RequireRoles({"role_admin", "role_teacher"})
+    public Result<ClassRosterVO> roster(@PathVariable Long classId) {
+        return Result.ok(classService.roster(classId));
+    }
+
     @DeleteMapping("/class/{classId}/members/{userId}")
     @RequireRoles({"role_admin", "role_teacher"})
     public Result<Void> removeMember(@PathVariable Long classId, @PathVariable Long userId) {
