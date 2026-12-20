@@ -1,0 +1,717 @@
+<template>
+  <div class="page-card">
+    <h2 class="page-title">试卷与考试</h2>
+    <p class="page-desc">
+      {{ userStore.isStudent
+        ? '这里只显示发布到你所在班级的试卷；在「开考时间 ~ 截止时间」内可以作答，到截止时间系统会自动收卷。'
+        : '新建试卷先存为草稿；「发布」时选择本人教学班并设置开考/截止时间，发布后学生才会看到。已发布的卷可以追加班级、延长截止或撤回（该班无人开考时）。' }}
+    </p>
+
+    <div class="toolbar">
+      <el-input v-model="keyword" placeholder="按试卷名搜索" clearable style="width: 240px" @keyup.enter="reload" />
+      <el-button type="primary" @click="reload">查询</el-button>
+      <el-button v-if="userStore.canManageExam" type="success" @click="openCreate">新建试卷</el-button>
+    </div>
+
+    <el-table :data="rows" v-loading="loading" style="width: 100%">
+      <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column prop="examinationName" label="试卷名" min-width="200" />
+      <el-table-column v-if="!userStore.isStudent" label="所属课程" min-width="130">
+        <template #default="{ row }">{{ courseNameOf(row.courseId) }}</template>
+      </el-table-column>
+      <el-table-column prop="totalScore" label="总分" width="70" />
+      <el-table-column label="时长" width="90">
+        <template #default="{ row }">
+          {{ row.examDurationMinute > 0 ? `${row.examDurationMinute} 分钟` : '不限时' }}
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <el-tag :type="stateTag(row).type" size="small">{{ stateTag(row).text }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="开考 ~ 截止" min-width="210">
+        <template #default="{ row }">
+          <span v-if="row.startTime || row.endTime" class="time-text">
+            {{ fmt(row.startTime) }} ~ {{ fmt(row.endTime) }}
+          </span>
+          <span v-else class="muted">发布时设置</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" :width="userStore.isStudent ? 180 : 240" fixed="right">
+        <template #default="{ row }">
+          <!-- 学生 -->
+          <template v-if="userStore.isStudent">
+            <el-button link type="primary" :disabled="stateOf(row) !== 'running'" @click="preview(row)">卷面</el-button>
+            <el-button v-if="stateOf(row) === 'running'" link type="warning" @click="take(row)">开始答题</el-button>
+            <span v-else class="muted state-hint">{{ stateOf(row) === 'upcoming' ? '未到开考时间' : '已截止' }}</span>
+          </template>
+          <!-- 教师 / 管理员 -->
+          <template v-else>
+            <el-button link type="primary" @click="preview(row)">卷面</el-button>
+            <el-button
+              v-if="row.status === 1"
+              link
+              type="primary"
+              @click="openPublish(row)"
+            >调整发布</el-button>
+            <el-button
+              v-else
+              link
+              type="success"
+              @click="openPublish(row)"
+            >发布</el-button>
+            <el-button link type="danger" @click="onDelete(row)">删除</el-button>
+          </template>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      style="margin-top: 16px"
+      layout="total, prev, pager, next"
+      :total="total"
+      :page-size="pageSize"
+      :current-page="pageNum"
+      @current-change="onPage"
+    />
+
+    <!-- 卷面预览 -->
+    <el-drawer v-model="drawer" :title="paper?.examinationName || '卷面'" size="620px">
+      <el-descriptions :column="2" border size="small" style="margin-bottom: 14px">
+        <el-descriptions-item label="总分">{{ paper?.totalScore }}</el-descriptions-item>
+        <el-descriptions-item label="时长">
+          {{ paper?.durationMinute > 0 ? `${paper.durationMinute} 分钟` : '不限时' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="题量">{{ paper?.questionCount }}</el-descriptions-item>
+        <el-descriptions-item label="阅卷方式">
+          {{ paper?.gradeMode === 1 ? 'AI 辅助评分（主观题）' : '人工阅卷（主观题）' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="开考时间">{{ fmt(paper?.startTime) }}</el-descriptions-item>
+        <el-descriptions-item label="截止时间">{{ fmt(paper?.endTime) }}</el-descriptions-item>
+      </el-descriptions>
+      <div v-for="(q, i) in paper?.questions || []" :key="i" class="qitem">
+        <div class="qhead">
+          <el-tag size="small">{{ q.typeName }}</el-tag>
+          <span class="idx">{{ i + 1 }}.</span>
+          <span class="stem" v-html="q.subjectName"></span>
+          <span class="score">{{ q.score }} 分</span>
+        </div>
+        <div v-if="q.options?.length" class="opts">
+          <div v-for="o in q.options" :key="o.id" class="opt">
+            <b>{{ o.optionName }}.</b>
+            <span v-html="o.optionContent"></span>
+          </div>
+        </div>
+        <div v-if="q.answer" class="ans">
+          <el-tag type="success" size="small">答案：{{ plain(q.answer) || '—' }}</el-tag>
+          <span v-if="q.analysis" class="analysis">解析：{{ plain(q.analysis) }}</span>
+        </div>
+      </div>
+    </el-drawer>
+
+    <!-- 新建试卷（只落草稿） -->
+    <el-dialog v-model="dialog" title="新建试卷（保存为草稿）" width="640px">
+      <el-form :model="form" label-width="96px">
+        <el-form-item label="试卷名" required>
+          <el-input v-model="form.examinationName" placeholder="例如：数据库原理 期中测试" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="所属课程" required>
+          <el-select v-model="form.courseId" placeholder="只能选自己教的课程" filterable style="width: 100%">
+            <el-option v-for="c in myCourses" :key="c.id" :label="c.courseName" :value="c.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="作答时长">
+          <el-input-number v-model="form.durationMinute" :min="0" :max="240" />
+          <span class="tip">分钟；0 表示不限时（只受截止时间约束）</span>
+        </el-form-item>
+        <el-form-item label="阅卷方式">
+          <el-radio-group v-model="form.gradeMode">
+            <el-radio :value="0">主观题人工阅卷</el-radio>
+            <el-radio :value="1">主观题 AI 辅助评分</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="组卷方式">
+          <el-radio-group v-model="mode">
+            <el-radio value="random">随机抽单选题</el-radio>
+            <el-radio value="manual">手动选题</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="mode === 'random'" label="抽题数量">
+          <el-input-number v-model="form.randomCount" :min="1" :max="50" />
+        </el-form-item>
+        <el-form-item v-else label="选择题目">
+          <el-select v-model="picked" multiple filterable style="width: 100%" placeholder="从题库中选择">
+            <el-option
+              v-for="item in pool"
+              :key="`${item.type}-${item.id}`"
+              :value="`${item.type}-${item.id}`"
+              :label="`[${item.typeName}] ${plain(item.subjectName).slice(0, 40)}`"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="保存后是草稿，学生看不到；请到列表点「发布」选择教学班并设置开考 / 截止时间。"
+      />
+      <template #footer>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="onCreate">保存为草稿</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 发布 / 调整发布：选教学班 + 开考时间 + 截止时间 + 撤回 -->
+    <el-dialog
+      v-model="pubDialog"
+      :title="`${pubPaper?.status === 1 ? '调整发布' : '发布试卷'}：${pubPaper?.examinationName || ''}`"
+      width="600px"
+    >
+      <template v-if="pubPaper">
+        <!-- 已发布：已发班级 + 撤回 -->
+        <div v-if="pubPaper.status === 1" class="bound-box">
+          <div class="bound-title">已发布班级</div>
+          <div v-for="b in bindings" :key="b.id" class="bound-row">
+            <span class="bound-name">{{ b.className || `班级 #${b.classId}` }}</span>
+            <span class="bound-time">发布于 {{ fmt(b.createTime) }}</span>
+            <el-button link type="danger" @click="onRecall(b)">撤回</el-button>
+          </div>
+          <div v-if="!bindings.length" class="muted">暂无绑定班级</div>
+        </div>
+
+        <el-form label-width="96px">
+          <el-form-item :label="pubPaper.status === 1 ? '追加班级' : '发布到班级'">
+            <div v-if="!pickableClasses.length" class="pc-empty">
+              {{ pubPaper.status === 1
+                ? '该课程下没有可追加的班级（或你开的班级都已发布）。'
+                : '该课程下还没有你开的教学班，请先到「我的授课」里开班并让学生加入。' }}
+            </div>
+            <el-checkbox-group v-else v-model="pubPicked" class="cls-group">
+              <el-checkbox
+                v-for="c in pickableClasses"
+                :key="c.id"
+                :value="c.id"
+                :disabled="c.memberCount <= 0 && !boundIds.includes(c.id)"
+              >
+                {{ c.className }}
+                <span class="cls-meta">
+                  （{{ c.memberCount }} 人{{ c.memberCount <= 0 ? '，暂无学生不能发布' : '' }}）
+                </span>
+              </el-checkbox>
+            </el-checkbox-group>
+          </el-form-item>
+
+          <el-form-item v-if="pubPaper.status !== 1" label="开考时间">
+            <el-date-picker
+              v-model="pubForm.startTime"
+              type="datetime"
+              placeholder="不填 = 立即开考"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item v-else label="开考时间">
+            <span>{{ fmt(pubPaper.startTime) }}（已发布，不可修改）</span>
+          </el-form-item>
+
+          <el-form-item label="截止时间" required>
+            <el-date-picker
+              v-model="pubForm.endTime"
+              type="datetime"
+              placeholder="必须晚于开考时间"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              style="width: 100%"
+            />
+            <div v-if="pubPaper.status === 1" class="tip-block">
+              已发布只允许延长截止时间（当前截止：{{ fmt(pubPaper.endTime) }}），缩短会被拒绝。
+            </div>
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button @click="pubDialog = false">取消</el-button>
+        <el-button type="primary" :loading="pubSaving" @click="onSubmitPublish">
+          {{ pubPaper?.status === 1 ? '保存调整' : '发布并通知学生' }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
+import {
+  createPaper, deletePaper, fetchClasses, fetchCourses, fetchPaper, fetchPaperBindings, fetchPapers,
+  fetchSubjects, publishPaper, recallPaper, type ClassVO, type QuestionVO
+} from '@/api'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+const router = useRouter()
+
+const rows = ref<any[]>([])
+const total = ref(0)
+const pageNum = ref(1)
+const pageSize = ref(10)
+const keyword = ref('')
+const loading = ref(false)
+const dialog = ref(false)
+const drawer = ref(false)
+const saving = ref(false)
+const paper = ref<any>(null)
+const mode = ref<'random' | 'manual'>('random')
+const pool = ref<QuestionVO[]>([])
+const picked = ref<string[]>([])
+const nowTick = ref(Date.now())
+let clock: any = null
+
+const myCourses = ref<any[]>([])
+
+const form = reactive<any>({
+  examinationName: '',
+  courseId: undefined as number | undefined,
+  durationMinute: 60,
+  gradeMode: 0,
+  randomCount: 5
+})
+
+// 发布 / 调整发布
+const pubDialog = ref(false)
+const pubPaper = ref<any>(null)
+const pubClasses = ref<ClassVO[]>([])
+const bindings = ref<any[]>([])
+const pubPicked = ref<number[]>([])
+const pubSaving = ref(false)
+const pubForm = reactive<{ startTime: string; endTime: string }>({ startTime: '', endTime: '' })
+
+const boundIds = computed(() => bindings.value.map((b) => b.classId))
+const pickableClasses = computed(() => {
+  // 教师只能发布到自己的教学班；管理员不限
+  const mine = userStore.isAdmin
+    ? pubClasses.value
+    : pubClasses.value.filter((c) => c.teacherId === userStore.userId)
+  // 已发布的卷：追加模式下已绑定的班不再出现在勾选列表（撤回要在上面单独点）
+  if (pubPaper.value?.status === 1) {
+    return mine.filter((c) => !boundIds.value.includes(c.id))
+  }
+  return mine
+})
+
+const pickedSubjects = computed(() =>
+  picked.value.map((v) => {
+    const [type, id] = v.split('-').map(Number)
+    return { type, id }
+  })
+)
+
+function plain(s?: string) {
+  return (s || '').replace(/<[^>]+>/g, '').replace(/&ldquo;|&rdquo;/g, '"').trim()
+}
+
+function fmt(s?: string) {
+  if (!s) return '—'
+  return String(s).replace('T', ' ').slice(0, 16)
+}
+
+function courseNameOf(id?: number) {
+  if (!id) return '—'
+  const c = myCourses.value.find((x) => x.id === id)
+  return c?.courseName || `课程 #${id}`
+}
+
+function stateOf(row: any): 'draft' | 'upcoming' | 'running' | 'ended' {
+  if (row?.status !== 1) return 'draft'
+  const now = nowTick.value
+  if (row.startTime && new Date(row.startTime).getTime() > now) return 'upcoming'
+  if (row.endTime && new Date(row.endTime).getTime() < now) return 'ended'
+  return 'running'
+}
+
+function stateTag(row: any): { text: string; type: 'info' | 'warning' | 'success' | 'danger' } {
+  switch (stateOf(row)) {
+    case 'draft':
+      return { text: '草稿', type: 'info' }
+    case 'upcoming':
+      return { text: '未开始', type: 'warning' }
+    case 'running':
+      return { text: '进行中', type: 'success' }
+    default:
+      return { text: '已截止', type: 'danger' }
+  }
+}
+
+async function loadCourses() {
+  try {
+    const cr = await fetchCourses({ pageNum: 1, pageSize: 100, mine: !userStore.isAdmin })
+    myCourses.value = cr.data.data.list || []
+  } catch {
+    myCourses.value = []
+  }
+}
+
+async function reload() {
+  loading.value = true
+  try {
+    const res = await fetchPapers({
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+      keyword: keyword.value || undefined
+    })
+    rows.value = res.data.data.list || []
+    total.value = res.data.data.total || 0
+    nowTick.value = Date.now()
+  } finally {
+    loading.value = false
+  }
+}
+
+function onPage(p: number) {
+  pageNum.value = p
+  reload()
+}
+
+async function preview(row: any) {
+  try {
+    const res = await fetchPaper(row.id)
+    paper.value = res.data.data
+    drawer.value = true
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+function take(row: any) {
+  router.push(`/papers/${row.id}/take`)
+}
+
+async function onDelete(row: any) {
+  try {
+    await ElMessageBox.confirm(
+      row.status === 1
+        ? `试卷「${row.examinationName}」已发布，删除后学生将无法再看到，确定删除？`
+        : `删除草稿试卷「${row.examinationName}」？`,
+      '提示',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await deletePaper(row.id)
+    ElMessage.success('已删除')
+    reload()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function openCreate() {
+  form.examinationName = ''
+  form.courseId = undefined
+  form.durationMinute = 60
+  form.gradeMode = 0
+  form.randomCount = 5
+  mode.value = 'random'
+  picked.value = []
+  if (!pool.value.length) {
+    try {
+      const res = await fetchSubjects({ type: 0, pageNum: 1, pageSize: 100 })
+      pool.value = res.data.data.list || []
+    } catch {
+      pool.value = []
+    }
+  }
+  await loadCourses()
+  dialog.value = true
+}
+
+async function openPublish(row: any) {
+  pubPaper.value = row
+  pubPicked.value = []
+  pubClasses.value = []
+  bindings.value = []
+  pubForm.startTime = ''
+  pubForm.endTime = ''
+  pubDialog.value = true
+  if (!row.courseId) {
+    ElMessage.warning('该试卷未关联课程，不能发布')
+    pubDialog.value = false
+    return
+  }
+  try {
+    const [clsRes, bindRes] = await Promise.all([fetchClasses(row.courseId), fetchPaperBindings(row.id)])
+    pubClasses.value = clsRes.data.data || []
+    bindings.value = bindRes.data.data || []
+    if (row.status === 1 && row.endTime) {
+      pubForm.endTime = row.endTime
+    }
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function onSubmitPublish() {
+  if (!pubPaper.value) return
+  const isDraft = pubPaper.value.status !== 1
+  if (isDraft) {
+    if (!pubPicked.value.length) {
+      ElMessage.warning('请选择至少一个班级')
+      return
+    }
+    if (!pubForm.endTime) {
+      ElMessage.warning('请设置截止时间')
+      return
+    }
+  } else {
+    const extended = pubForm.endTime && new Date(pubForm.endTime).getTime() > new Date(pubPaper.value.endTime || 0).getTime()
+    if (!pubPicked.value.length && !extended) {
+      ElMessage.warning('请选择要追加的班级，或把截止时间延长')
+      return
+    }
+  }
+  pubSaving.value = true
+  try {
+    const payload: any = { classIds: pubPicked.value, endTime: pubForm.endTime || undefined }
+    if (isDraft && pubForm.startTime) payload.startTime = pubForm.startTime
+    const res = await publishPaper(pubPaper.value.id, payload)
+    const d = res.data.data
+    if (isDraft) {
+      ElMessage.success(`已发布到 ${d.classCount} 个班级，本次通知 ${d.receiverCount} 名学生`)
+    } else {
+      ElMessage.success(`已保存：新增 ${d.addedCount} 个班级，通知 ${d.receiverCount} 名学生`)
+    }
+    pubDialog.value = false
+    reload()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    pubSaving.value = false
+  }
+}
+
+async function onRecall(b: any) {
+  try {
+    await ElMessageBox.confirm(
+      `把「${pubPaper.value?.examinationName}」从班级「${b.className || '#' + b.classId}」撤回？\n仅当该班还没有学生开考时才能撤回。`,
+      '撤回确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    const res = await recallPaper(pubPaper.value.id, b.classId)
+    const d = res.data.data
+    ElMessage.success(d.remaining > 0 ? `已撤回，该卷仍发布在 ${d.remaining} 个班级` : '已撤回，该卷已没有发布班级，回到草稿')
+    bindings.value = (await fetchPaperBindings(pubPaper.value.id)).data.data || []
+    if (d.remaining === 0) {
+      pubDialog.value = false
+      reload()
+    }
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function onCreate() {
+  if (!form.examinationName) {
+    ElMessage.warning('请填试卷名')
+    return
+  }
+  if (!form.courseId) {
+    ElMessage.warning('请选择所属课程')
+    return
+  }
+  saving.value = true
+  try {
+    const payload: any = {
+      examinationName: form.examinationName,
+      durationMinute: form.durationMinute,
+      gradeMode: form.gradeMode,
+      status: 0,
+      type: 0,
+      courseId: form.courseId
+    }
+    if (mode.value === 'random') {
+      payload.randomCount = form.randomCount
+    } else {
+      if (!pickedSubjects.value.length) {
+        ElMessage.warning('请至少选一道题')
+        return
+      }
+      payload.subjects = pickedSubjects.value
+    }
+    await createPaper(payload)
+    ElMessage.success('已保存为草稿，可到列表点「发布」')
+    dialog.value = false
+    reload()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  reload()
+  loadCourses()
+  clock = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 10000)
+})
+
+onUnmounted(() => {
+  if (clock) clearInterval(clock)
+})
+</script>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.time-text {
+  color: #334155;
+  font-size: 13px;
+}
+
+.muted {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.state-hint {
+  margin-left: 4px;
+}
+
+.tip {
+  margin-left: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.tip-block {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pc-empty {
+  color: #64748b;
+  margin: 4px 0;
+  line-height: 1.7;
+}
+
+.cls-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.cls-group :deep(.el-checkbox) {
+  height: auto;
+  margin-right: 0;
+  white-space: normal;
+}
+
+.cls-meta {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.bound-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.bound-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.bound-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.bound-name {
+  flex: 1;
+  color: #1f2937;
+}
+
+.bound-time {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.qitem {
+  border-bottom: 1px dashed #e2e8f0;
+  padding: 12px 0;
+}
+
+.qhead {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  line-height: 1.6;
+}
+
+.idx {
+  font-weight: 600;
+}
+
+.stem {
+  flex: 1;
+}
+
+.score {
+  color: #6366f1;
+  font-size: 12px;
+}
+
+.opts {
+  margin: 8px 0 6px 26px;
+  color: #334155;
+}
+
+.opt {
+  line-height: 1.7;
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+}
+
+.opt :deep(p) {
+  display: inline;
+  margin: 0;
+}
+
+.ans {
+  margin-left: 26px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.analysis {
+  color: #64748b;
+  font-size: 12px;
+}
+</style>

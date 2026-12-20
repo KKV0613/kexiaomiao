@@ -1,0 +1,168 @@
+{
+  "recall1": 1.0,
+  "recall5": 1.0,
+  "pass_line": 0.85,
+  "total": 20,
+  "rows": [
+    {
+      "no": 1,
+      "question": "数据库事务的四个特性是什么",
+      "expect": "f3-eval-txn",
+      "rank": 1,
+      "top1": "f3-eval-txn",
+      "top1_score": 0.756
+    },
+    {
+      "no": 2,
+      "question": "原子性指的是什么",
+      "expect": "f3-eval-txn",
+      "rank": 1,
+      "top1": "f3-eval-txn",
+      "top1_score": 0.462
+    },
+    {
+      "no": 3,
+      "question": "事务有哪四种隔离级别",
+      "expect": "f3-eval-isolation",
+      "rank": 1,
+      "top1": "f3-eval-isolation",
+      "top1_score": 0.722
+    },
+    {
+      "no": 4,
+      "question": "MySQL InnoDB 默认的隔离级别是什么",
+      "expect": "f3-eval-isolation",
+      "rank": 1,
+      "top1": "f3-eval-isolation",
+      "top1_score": 0.685
+    },
+    {
+      "no": 5,
+      "question": "B+ 树为什么适合做数据库索引",
+      "expect": "f3-eval-index",
+      "rank": 1,
+      "top1": "f3-eval-index",
+      "top1_score": 0.783
+    },
+    {
+      "no": 6,
+      "question": "InnoDB 的聚簇索引和二级索引有什么区别",
+      "expect": "f3-eval-index",
+      "rank": 1,
+      "top1": "f3-eval-index",
+      "top1_score": 0.747
+    },
+    {
+      "no": 7,
+      "question": "第三范式的要求是什么",
+      "expect": "f3-eval-nf",
+      "rank": 1,
+      "top1": "f3-eval-nf",
+      "top1_score": 0.716
+    },
+    {
+      "no": 8,
+      "question": "第二范式如何消除部分函数依赖",
+      "expect": "f3-eval-nf",
+      "rank": 1,
+      "top1": "f3-eval-nf",
+      "top1_score": 0.689
+    },
+    {
+      "no": 9,
+      "question": "共享锁和排他锁的区别",
+      "expect": "f3-eval-lock",
+      "rank": 1,
+      "top1": "f3-eval-lock",
+      "top1_score": 0.751
+    },
+    {
+      "no": 10,
+      "question": "两阶段封锁协议的加锁解锁规则",
+      "expect": "f3-eval-lock",
+      "rank": 1,
+      "top1": "f3-eval-lock",
+      "top1_score": 0.742
+    },
+    {
+      "no": 11,
+      "question": "redo 日志在崩溃恢复中起什么作用",
+      "expect": "f3-eval-log",
+      "rank": 1,
+      "top1": "f3-eval-log",
+      "top1_score": 0.739
+    },
+    {
+      "no": 12,
+      "question": "undo 日志如何回滚事务",
+      "expect": "f3-eval-log",
+      "rank": 1,
+      "top1": "f3-eval-log",
+      "top1_score": 0.681
+    },
+    {
+      "no": 13,
+      "question": "什么是执行计划，用 EXPLAIN 看什么",
+      "expect": "f3-eval-optimizer",
+      "rank": 1,
+      "top1": "f3-eval-optimizer",
+      "top1_score": 0.642
+    },
+    {
+      "no": 14,
+      "question": "查询优化器怎么估算代价",
+      "expect": "f3-eval-optimizer",
+      "rank": 1,
+      "top1": "f3-eval-optimizer",
+      "top1_score": 0.775
+    },
+    {
+      "no": 15,
+      "question": "视图是什么，有什么作用",
+      "expect": "f3-eval-view",
+      "rank": 1,
+      "top1": "f3-eval-view",
+      "top1_score": 0.635
+    },
+    {
+      "no": 16,
+      "question": "存储过程和普通 SQL 有什么区别",
+      "expect": "f3-eval-view",
+      "rank": 1,
+      "top1": "f3-eval-view",
+      "top1_score": 0.603
+    },
+    {
+      "no": 17,
+      "question": "关系代数里的投影运算是什么",
+      "expect": "f3-eval-algebra",
+      "rank": 1,
+      "top1": "f3-eval-algebra",
+      "top1_score": 0.657
+    },
+    {
+      "no": 18,
+      "question": "自然连接和等值连接有什么区别",
+      "expect": "f3-eval-algebra",
+      "rank": 1,
+      "top1": "f3-eval-algebra",
+      "top1_score": 0.583
+    },
+    {
+      "no": 19,
+      "question": "CAP 理论的三要素是什么",
+      "expect": "f3-eval-cap",
+      "rank": 1,
+      "top1": "f3-eval-cap",
+      "top1_score": 0.672
+    },
+    {
+      "no": 20,
+      "question": "BASE 理论的含义是什么",
+      "expect": "f3-eval-cap",
+      "rank": 1,
+      "top1": "f3-eval-cap",
+      "top1_score": 0.543
+    }
+  ]
+}

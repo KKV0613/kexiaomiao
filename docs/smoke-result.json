@@ -1,0 +1,77 @@
+﻿[
+    {
+        "Check":  "gateway health",
+        "Pass":  true,
+        "Detail":  "http=200 status=UP"
+    },
+    {
+        "Check":  "nacos up",
+        "Pass":  true,
+        "Detail":  "http=200 status=UP"
+    },
+    {
+        "Check":  "login admin/admin123",
+        "Pass":  true,
+        "Detail":  "roles=role_admin"
+    },
+    {
+        "Check":  "system /user/me",
+        "Pass":  true,
+        "Detail":  "id=1 http=200"
+    },
+    {
+        "Check":  "menu routes",
+        "Pass":  true,
+        "Detail":  "roots=8 http=200"
+    },
+    {
+        "Check":  "course page (mysql)",
+        "Pass":  true,
+        "Detail":  "total=2 http=200"
+    },
+    {
+        "Check":  "exam ping",
+        "Pass":  true,
+        "Detail":  "status=UP"
+    },
+    {
+        "Check":  "ai health",
+        "Pass":  true,
+        "Detail":  "cloud/glm-4-flash"
+    },
+    {
+        "Check":  "ai qa (real llm)",
+        "Pass":  true,
+        "Detail":  "tokens= len=50"
+    },
+    {
+        "Check":  "ai embed (local ollama)",
+        "Pass":  true,
+        "Detail":  "dim=2560"
+    },
+    {
+        "Check":  "forged header blocked",
+        "Pass":  true,
+        "Detail":  "http=401"
+    },
+    {
+        "Check":  "frontend 5173",
+        "Pass":  true,
+        "Detail":  "http=200"
+    },
+    {
+        "Check":  "exam bank stats",
+        "Pass":  true,
+        "Detail":  "single=5"
+    },
+    {
+        "Check":  "exam paper detail",
+        "Pass":  true,
+        "Detail":  "questions=5"
+    },
+    {
+        "Check":  "exam my records",
+        "Pass":  true,
+        "Detail":  "records=3"
+    }
+]

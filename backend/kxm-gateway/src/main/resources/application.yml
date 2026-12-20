@@ -1,0 +1,110 @@
+server:
+  port: 8899
+
+spring:
+  config:
+    import:
+      - optional:nacos:kxm-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+      - optional:nacos:kxm-gateway.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+  application:
+    name: kxm-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:192.168.100.128:8848}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
+        namespace: ${NACOS_NAMESPACE:public}
+      config:
+        server-addr: ${NACOS_ADDR:192.168.100.128:8848}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
+        namespace: ${NACOS_NAMESPACE:public}
+        file-extension: yaml
+        refresh-enabled: true
+    gateway:
+      discovery:
+        locator:
+          enabled: false
+          lower-case-service-id: true
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            # 只允许本机前端开发地址跨域；生产走 Nginx 同源，不依赖 CORS
+            allowedOriginPatterns:
+              - "http://localhost:5173"
+              - "http://127.0.0.1:5173"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      routes:
+        - id: kxm-auth
+          uri: lb://kxm-auth
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - StripPrefix=1
+        - id: kxm-system
+          uri: lb://kxm-system
+          predicates:
+            - Path=/api/system/**
+          filters:
+            - StripPrefix=1
+        - id: kxm-course
+          uri: lb://kxm-course
+          predicates:
+            - Path=/api/course/**
+          filters:
+            - StripPrefix=1
+        # 题库路由必须排在 kxm-exam 前面：Spring Cloud Gateway 按声明顺序匹配，
+        # 否则 /api/exam/subject/** 会被 kxm-exam 抢走（exam 里已没有题库接口）
+        - id: kxm-question
+          uri: lb://kxm-question
+          predicates:
+            - Path=/api/exam/subject/**
+          filters:
+            - StripPrefix=1
+        # 成绩/作答路由也要排在 kxm-exam 前面：exam 里已经没有 /exam/answer/** 接口
+        - id: kxm-score
+          uri: lb://kxm-score
+          predicates:
+            - Path=/api/exam/answer/**
+          filters:
+            - StripPrefix=1
+        - id: kxm-exam
+          uri: lb://kxm-exam
+          predicates:
+            - Path=/api/exam/**
+          filters:
+            - StripPrefix=1
+        - id: kxm-ai
+          uri: ${AI_SERVICE_URI:http://127.0.0.1:8000}
+          predicates:
+            - Path=/api/ai/**
+          filters:
+            - StripPrefix=2
+
+kxm:
+  jwt:
+    secret: ${JWT_SECRET:kexiaomiao-dev-secret-key-please-change-in-prod-2026}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    com.kexiaomiao: DEBUG

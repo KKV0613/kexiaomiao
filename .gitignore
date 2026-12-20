@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Java / Maven
+target/
+*.class
+*.log
+.mvn/wrapper/maven-wrapper.jar
+
+# Node
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 本地数据
+data/
+uploads/
+*.db
+# 测试与评审产物（体积大、可重生成）
+docs/logs/
+docs/fixtures/
+web/.impeccable/
+

@@ -1,0 +1,16 @@
+[Unit]
+Description=MinIO Object Storage (kxm)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=MINIO_ROOT_USER=kxm
+Environment=MINIO_ROOT_PASSWORD=kxm123456
+ExecStart=/usr/local/bin/minio server /opt/minio/data --address :9100 --console-address :9101
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,58 @@
+services:
+  # ---------- 向量库 ----------
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: kxm-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"   # REST / 检索
+      - "6334:6334"   # gRPC
+    volumes:
+      - ./data/qdrant:/qdrant/storage
+
+  # ---------- 对象存储（课件）----------
+  # 注意：MinIO 官方已从 Docker Hub 下架镜像；本机网络访问 quay.io 也被拦（401）。
+  # 因此 MinIO 改为「原生二进制 + systemd」部署（见 infra/minio.service，端口同为 9100/9101）。
+  # 若你的网络能拉到 quay.io/minio/minio，可取消下面注释并停掉 systemd 服务。
+  # minio:
+  #   image: quay.io/minio/minio:RELEASE.2025-07-23T15-54-02Z
+  #   container_name: kxm-minio
+  #   restart: unless-stopped
+  #   command: server /data --console-address ":9101"
+  #   environment:
+  #     MINIO_ROOT_USER: kxm
+  #     MINIO_ROOT_PASSWORD: kxm123456
+  #   ports:
+  #     - "9100:9000"
+  #     - "9101:9001"
+  #   volumes:
+  #     - ./data/minio:/data
+
+  # ---------- 消息队列 ----------
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.1
+    container_name: kxm-rmq-namesrv
+    restart: unless-stopped
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn128m"
+    ports:
+      - "9876:9876"
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.1
+    container_name: kxm-rmq-broker
+    restart: unless-stopped
+    depends_on:
+      - rocketmq-namesrv
+    command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
+    ports:
+      - "10909:10909"
+      - "10911:10911"
+      - "10912:10912"
+    volumes:
+      - ./broker.conf:/home/rocketmq/broker.conf
+      - ./data/rocketmq/store:/home/rocketmq/store
+      - ./data/rocketmq/logs:/home/rocketmq/logs

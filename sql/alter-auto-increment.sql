@@ -1,0 +1,9 @@
+ALTER TABLE kxm_exam.exam_pictures MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_exam.exam_subject_choices MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_exam.exam_subject_fill_blank MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_exam.exam_subject_judgement MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_exam.exam_subject_material MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_exam.exam_subject_short_answer MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_system.sys_feedback MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_system.sys_news MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
+ALTER TABLE kxm_system.sys_student MODIFY COLUMN id bigint NOT NULL AUTO_INCREMENT;
