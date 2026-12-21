@@ -3,11 +3,13 @@ package com.kexiaomiao.score.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.kexiaomiao.common.context.UserContext;
 import com.kexiaomiao.common.exception.BizException;
 import com.kexiaomiao.common.security.LoginUser;
 import com.kexiaomiao.common.web.PageResult;
 import com.kexiaomiao.score.client.MessageClient;
+import com.kexiaomiao.score.config.ScoreAiClient;
 import com.kexiaomiao.score.dto.*;
 import com.kexiaomiao.score.entity.ExamAnswer;
 import com.kexiaomiao.score.entity.ExamExaminationRecord;
@@ -60,6 +62,11 @@ public class AnswerService {
     private final ScoreAiService scoreAiService;
     private final ScoreConsoleMapper scoreConsoleMapper;
     private final MessageClient messageClient;
+    private final ScoreAiClient scoreAiClient;
+
+    /** A4 学情：薄弱题判定线（得分率 < 60%），取失分最多 Top3 */
+    private static final int WEAK_RATE_THRESHOLD = 60;
+    private static final int WEAK_TOP_N = 3;
 
     /**
      * R3：一次作答的有效截止时间 = min(开考时间 + 考试时长（>0 时）, 试卷截止时间)；都为 null 表示不限时。
@@ -538,6 +545,7 @@ public class AnswerService {
             vo.setRecordId(r.getId());
             vo.setUserId(r.getUserId());
             vo.setExamId(r.getExaminationId());
+            vo.setCourseId(e == null ? null : e.getCourseId());
             vo.setExamName(e == null ? "已删除的试卷" : e.getExaminationName());
             vo.setScore(r.getScore());
             vo.setTotalScore(e == null ? null : e.getTotalScore());
@@ -551,16 +559,49 @@ public class AnswerService {
         return list;
     }
 
-    /** 成绩管理：教师/管理员分页查看全部交卷记录 */
-    public PageResult<RecordVO> pageAllRecords(long pageNum, long pageSize, Long examId) {
-        Page<ExamExaminationRecord> page = new Page<>(pageNum, pageSize);
+    /** 成绩管理：教师/管理员分页查看全部交卷记录（可按试卷 + 班级过滤） */
+    public PageResult<RecordVO> pageAllRecords(long pageNum, long pageSize, Long examId, Long classId) {
         LambdaQueryWrapper<ExamExaminationRecord> w = new LambdaQueryWrapper<>();
         if (examId != null) {
             w.eq(ExamExaminationRecord::getExaminationId, examId);
         }
+        if (classId != null) {
+            LoginUser user = UserContext.require();
+            List<ScoreConsoleBindingDTO> binds = examGateway.scoreConsole(user.getUserId(), isAdmin(user));
+            ScoreConsoleBindingDTO binding = binds == null ? null : binds.stream()
+                    .filter(b -> Objects.equals(b.getClassId(), classId)
+                            && (examId == null || Objects.equals(b.getExamId(), examId)))
+                    .findFirst().orElse(null);
+            if (binding == null) {
+                return PageResult.of(0, List.of(), pageNum, pageSize);
+            }
+            List<Long> members = binding.getMemberUserIds() == null ? List.of() : binding.getMemberUserIds();
+            if (members.isEmpty()) {
+                return PageResult.of(0, List.of(), pageNum, pageSize);
+            }
+            w.in(ExamExaminationRecord::getUserId, members);
+        }
+        Page<ExamExaminationRecord> page = new Page<>(pageNum, pageSize);
         w.orderByDesc(ExamExaminationRecord::getId);
         Page<ExamExaminationRecord> r = recordMapper.selectPage(page, w);
-        return PageResult.of(r.getTotal(), toRecordVOs(r.getRecords()), r.getCurrent(), r.getSize());
+        List<RecordVO> vos = toRecordVOs(r.getRecords());
+        if (!vos.isEmpty()) {
+            List<Long> recordIds = r.getRecords().stream().map(ExamExaminationRecord::getId).toList();
+            List<ExamAnswer> pending = answerMapper.selectList(new LambdaQueryWrapper<ExamAnswer>()
+                    .in(ExamAnswer::getExamRecordId, recordIds)
+                    .eq(ExamAnswer::getType, 1)
+                    .and(q -> q.isNull(ExamAnswer::getGradeStatus).or().ne(ExamAnswer::getGradeStatus, 3)));
+            Map<Long, Integer> pendingMap = new HashMap<>();
+            for (ExamAnswer a : pending) {
+                if (a.getAnswer() != null && !a.getAnswer().trim().isEmpty()) {
+                    pendingMap.merge(a.getExamRecordId(), 1, Integer::sum);
+                }
+            }
+            for (RecordVO vo : vos) {
+                vo.setPendingReviewCount(pendingMap.getOrDefault(vo.getRecordId(), 0));
+            }
+        }
+        return PageResult.of(r.getTotal(), vos, r.getCurrent(), r.getSize());
     }
 
     /** 答卷复盘：学生看自己的；教师可看任意（服务层兜底，防止绕过 controller 注解） */
@@ -611,6 +652,7 @@ public class AnswerService {
         RecordDetailVO vo = new RecordDetailVO();
         vo.setRecordId(recordId);
         vo.setExamId(record.getExaminationId());
+        vo.setCourseId(exam == null ? null : exam.getCourseId());
         vo.setExamName(exam == null ? "" : exam.getExaminationName());
         vo.setScore(record.getScore());
         vo.setTotalScore(exam == null ? null : exam.getTotalScore());
@@ -653,6 +695,429 @@ public class AnswerService {
             }
         }
         return vo;
+    }
+
+    // ------------------------------------------------------------ A4 学情诊断
+
+    /**
+     * 学习诊断：当前课程最近一次已发布考试 → 后端算事实 → 调 AI 解释。
+     * 只读本人已发布数据：myRecords() 已过滤未发布，recordDetail 内也会校验本人；
+     * 身份从 token/网关头取，不接受前端传 studentId。
+     */
+    public DiagnosisVO diagnosis(Long courseId) {
+        return diagnosis(courseId, null, true);
+    }
+
+    /**
+     * A4 学情诊断入口。
+     * withAi=false 时只返回后端算好的成绩事实与薄弱题（打开学情页首屏用，毫秒级、不占本机模型）；
+     * withAi=true 保持旧口径：顺带让模型生成整体解释（兼容验收脚本/旧调用方）。
+     */
+    public DiagnosisVO diagnosis(Long courseId, boolean withAi) {
+        return diagnosis(courseId, null, withAi);
+    }
+
+    /** 指定 recordId 时诊断该份已发布答卷；为空默认最近一次。 */
+    public DiagnosisVO diagnosis(Long courseId, Long recordId, boolean withAi) {
+        DiagnosisContext ctx = buildDiagnosisContext(courseId, recordId);
+        DiagnosisVO vo = ctx.vo;
+        if (!Boolean.TRUE.equals(vo.getHasData())) {
+            return vo;
+        }
+        if (!withAi) {
+            return vo;
+        }
+        Map<String, Object> facts = buildDiagnosisFacts(ctx, null);
+        try {
+            JsonNode resp = scoreAiClient.diagnose(Map.of(
+                    "course_id", courseId, "question", "", "facts", facts));
+            if (resp.path("code").asInt(-1) != 200) {
+                log.warn("A4 学情诊断 AI 返回非 200 courseId={} recordId={} resp={}",
+                        courseId, ctx.detail.getRecordId(), resp.path("msg").asText(""));
+                vo.setAiMessage("AI 分析暂时不可用，先按上面的成绩依据复习，稍后可点「重新分析」再试。");
+                return vo;
+            }
+            JsonNode data = resp.path("data");
+            vo.setAiAvailable(true);
+            vo.setAiSummary(data.path("summary").asText(""));
+            vo.setProvider(textOrNull(data, "provider"));
+            vo.setModel(textOrNull(data, "model"));
+            vo.setDegraded(data.hasNonNull("degraded") ? data.path("degraded").asBoolean(false) : null);
+            vo.setFallbackTo(textOrNull(data, "fallback_to"));
+            vo.setCourseCitations(parseCourseCitations(data));
+        } catch (Exception e) {
+            // 模型挂了不拖垮成绩事实：学生仍能看到分数与薄弱题
+            log.warn("A4 学情诊断 AI 调用失败 courseId={} recordId={}：{}",
+                    courseId, ctx.detail.getRecordId(), e.getMessage());
+            vo.setAiMessage("AI 分析暂时不可用，先按上面的成绩依据复习，稍后可点「重新分析」再试。");
+        }
+        return vo;
+    }
+
+    /**
+     * A4 错题追问 / 整体分析：只读本人最近一次已发布考试成绩事实，针对某道题或整体回答。
+     * questionNo 为空表示整体分析；非空时把这道题的题干、你的答案、正确答案、得分、老师评语作为事实交给模型。
+     */
+    public DiagnosisAskVO askDiagnosis(DiagnosisAskRequest req) {
+        if (req == null || req.getCourseId() == null) {
+            throw BizException.badRequest("缺少课程 id");
+        }
+        String question = req.getQuestion() == null ? "" : req.getQuestion().trim();
+        if (question.length() > 500) {
+            throw BizException.badRequest("一次最多问 500 字，请精简一下问题");
+        }
+        DiagnosisContext ctx = buildDiagnosisContext(req.getCourseId(), req.getRecordId());
+        if (!Boolean.TRUE.equals(ctx.vo.getHasData())) {
+            throw BizException.badRequest(ctx.vo.getMessage() == null
+                    ? "这门课还没有可分析的已发布考试成绩" : ctx.vo.getMessage());
+        }
+        DiagnosisVO.WeakQuestion focus = null;
+        if (req.getQuestionNo() != null) {
+            for (DiagnosisVO.WeakQuestion w : ctx.allQuestions) {
+                if (Objects.equals(w.getQuestionNo(), req.getQuestionNo())) {
+                    focus = w;
+                    break;
+                }
+            }
+            if (focus == null) {
+                throw BizException.badRequest("这次考试里找不到这道题");
+            }
+        }
+        if (question.isEmpty()) {
+            question = focus != null
+                    ? "这道题为什么错？帮我分析一下。"
+                    : "请整体分析我这次已发布考试：先概述整体表现，再指出最需要补的薄弱点，并给出 2-3 条复习建议。";
+        }
+        Map<String, Object> facts = buildDiagnosisFacts(ctx, focus);
+        List<Map<String, String>> history = new ArrayList<>();
+        if (req.getHistory() != null) {
+            for (DiagnosisAskRequest.HistoryMessage h : req.getHistory()) {
+                if (h == null) continue;
+                String role = h.getRole() == null ? "" : h.getRole().trim();
+                String content = h.getContent() == null ? "" : h.getContent().trim();
+                if (("user".equals(role) || "assistant".equals(role)) && !content.isEmpty()) {
+                    history.add(Map.of("role", role, "content", truncateText(content, 1500)));
+                }
+            }
+            if (history.size() > 8) {
+                history = new ArrayList<>(history.subList(history.size() - 8, history.size()));
+            }
+        }
+        List<String> docIds = new ArrayList<>();
+        if (req.getDocIds() != null) {
+            for (String d : req.getDocIds()) {
+                if (d != null && !d.isBlank() && !docIds.contains(d.trim())) {
+                    docIds.add(d.trim());
+                }
+            }
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("course_id", req.getCourseId());
+        body.put("question", question);
+        body.put("facts", facts);
+        body.put("history", history);
+        body.put("doc_ids", docIds);
+        try {
+            JsonNode resp = scoreAiClient.diagnose(body);
+            if (resp.path("code").asInt(-1) != 200) {
+                log.warn("A4 学情追问 AI 返回非 200 courseId={} questionNo={} resp={}",
+                        req.getCourseId(), req.getQuestionNo(), resp.path("msg").asText(""));
+                throw BizException.of("小喵暂时没能分析这道题，请稍后再试。");
+            }
+            JsonNode data = resp.path("data");
+            DiagnosisAskVO out = new DiagnosisAskVO();
+            out.setAnswer(data.path("summary").asText(""));
+            out.setCourseCitations(parseCourseCitations(data));
+            out.setProvider(textOrNull(data, "provider"));
+            out.setModel(textOrNull(data, "model"));
+            out.setDegraded(data.hasNonNull("degraded") ? data.path("degraded").asBoolean(false) : null);
+            out.setFallbackTo(textOrNull(data, "fallback_to"));
+            return out;
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("A4 学情追问 AI 调用失败 courseId={} questionNo={}：{}",
+                    req.getCourseId(), req.getQuestionNo(), e.getMessage());
+            throw BizException.of("小喵暂时没能回答，请稍后再试。");
+        }
+    }
+
+    private static class DiagnosisContext {
+        DiagnosisVO vo;
+        RecordDetailVO detail;
+        List<DiagnosisVO.WeakQuestion> allQuestions;
+    }
+
+    private DiagnosisContext buildDiagnosisContext(Long courseId) {
+        return buildDiagnosisContext(courseId, null);
+    }
+
+    private DiagnosisContext buildDiagnosisContext(Long courseId, Long recordId) {
+        if (courseId == null) {
+            throw BizException.badRequest("缺少课程 id");
+        }
+        DiagnosisVO vo = new DiagnosisVO();
+        vo.setCourseId(courseId);
+        vo.setWeakTop3(new ArrayList<>());
+        vo.setCourseCitations(new ArrayList<>());
+        vo.setAiAvailable(false);
+        vo.setAvailableExams(new ArrayList<>());
+        DiagnosisContext ctx = new DiagnosisContext();
+        ctx.vo = vo;
+        ctx.allQuestions = new ArrayList<>();
+
+        // myRecords 只含本人且成绩已发布，按答卷 id 倒序；先列出本课程所有可选考试
+        List<RecordVO> released = myRecords().stream()
+                .filter(r -> Objects.equals(r.getCourseId(), courseId))
+                .toList();
+        List<DiagnosisExamVO> exams = new ArrayList<>();
+        for (RecordVO r : released) {
+            DiagnosisExamVO e = new DiagnosisExamVO();
+            e.setRecordId(r.getRecordId());
+            e.setExamId(r.getExamId());
+            e.setExamName(r.getExamName());
+            e.setScore(r.getScore());
+            e.setTotalScore(r.getTotalScore());
+            e.setSubmittedAt(r.getEndTime() != null ? r.getEndTime() : r.getStartTime());
+            exams.add(e);
+        }
+        vo.setAvailableExams(exams);
+        if (released.isEmpty()) {
+            vo.setHasData(false);
+            vo.setMessage("这门课还没有已发布的考试成绩，先完成一次考试并等老师发布成绩，再来做学习诊断。");
+            return ctx;
+        }
+
+        RecordVO chosen = null;
+        if (recordId == null) {
+            chosen = released.get(0);
+        } else {
+            for (RecordVO r : released) {
+                if (Objects.equals(r.getRecordId(), recordId)) {
+                    chosen = r;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                throw BizException.badRequest("找不到这次已发布的考试记录，可能成绩尚未发布或不是本人的答卷");
+            }
+        }
+        RecordDetailVO detail = recordDetail(chosen.getRecordId());
+        if (Boolean.FALSE.equals(detail.getScoreReleased())) {
+            vo.setHasData(false);
+            vo.setMessage("这次考试的成绩还没有发布，发布后再来看学习诊断。");
+            return ctx;
+        }
+        ctx.detail = detail;
+
+        vo.setHasData(true);
+        vo.setRecordId(detail.getRecordId());
+        vo.setExamId(detail.getExamId());
+        vo.setExamName(detail.getExamName());
+        vo.setScore(detail.getScore());
+        vo.setTotalScore(detail.getTotalScore());
+        vo.setSubmittedAt(detail.getEndTime());
+        int total = detail.getTotalScore() == null ? 0 : detail.getTotalScore();
+        int got = detail.getScore() == null ? 0 : detail.getScore();
+        vo.setScoreRate(total > 0 ? (int) Math.round(got * 100.0 / total) : 0);
+
+        List<SubmitResultVO.Detail> answers = new ArrayList<>(detail.getAnswers() == null ? List.of() : detail.getAnswers());
+        // 按卷面题目顺序编号（recordDetail 按答案行 id 返回，主观题可能排在前面，不能直接当题号）
+        ExamInnerDTO exam = examGateway.get(detail.getExamId());
+        if (exam != null && exam.getSubjects() != null && !exam.getSubjects().isEmpty()) {
+            Map<String, Integer> order = new HashMap<>();
+            for (int i = 0; i < exam.getSubjects().size(); i++) {
+                ExamInnerDTO.SubjectLink link = exam.getSubjects().get(i);
+                order.put(questionKey(link.getType(), link.getId()), i);
+            }
+            answers.sort(Comparator.comparingInt(d -> order.getOrDefault(questionKey(d.getType(), d.getSubjectId()), Integer.MAX_VALUE)));
+        }
+        List<DiagnosisVO.WeakQuestion> allWeak = new ArrayList<>();
+        int fullCount = 0;
+        int lostCount = 0;
+        for (int i = 0; i < answers.size(); i++) {
+            SubmitResultVO.Detail d = answers.get(i);
+            int full = d.getFullScore() == null || d.getFullScore() <= 0 ? 0 : d.getFullScore();
+            int rawScore = d.getScore() == null ? 0 : d.getScore();
+            int score = full > 0 ? Math.max(0, Math.min(full, rawScore)) : rawScore;
+            int rate = full > 0 ? (int) Math.round(score * 100.0 / full) : 0;
+            int lost = Math.max(0, full - score);
+
+            DiagnosisVO.WeakQuestion w = new DiagnosisVO.WeakQuestion();
+            w.setQuestionNo(i + 1);
+            w.setSubjectId(d.getSubjectId());
+            w.setType(d.getType());
+            w.setTypeName(d.getTypeName());
+            // 题干在题库里是富文本（<p>…</p>），诊断卡按纯文本展示，避免把 HTML 标签露给学生
+            w.setSubjectName(cleanPlain(d.getSubjectName()));
+            w.setStudentAnswer(d.getAnswer());
+            w.setRightAnswer(d.getRightAnswer());
+            w.setScore(d.getScore());
+            w.setFullScore(d.getFullScore());
+            w.setScoreRate(rate);
+            w.setLostScore(lost);
+            w.setTeacherComment(d.getTeacherComment());
+            ctx.allQuestions.add(w);
+            if (full > 0) {
+                if (score >= full) {
+                    fullCount++;
+                } else {
+                    lostCount++;
+                }
+            }
+            if (full > 0 && rate < WEAK_RATE_THRESHOLD && lost > 0) {
+                allWeak.add(w);
+            }
+        }
+        // 学情口径按答卷逐题统计：满分题算答对，未满分题（含主观题部分得分）算失分题，
+        // 避免沿用只统计客观题的 correctNumber/inCorrectNumber 出现「91 分但失分题 0 道」。
+        vo.setCorrectNumber(fullCount);
+        vo.setInCorrectNumber(lostCount);
+        // 薄弱题：得分率 < 60%，按失分从高到低，其次得分率更低者优先，取 Top3
+        allWeak.sort((a, b) -> {
+            int c = Integer.compare(b.getLostScore() == null ? 0 : b.getLostScore(),
+                    a.getLostScore() == null ? 0 : a.getLostScore());
+            if (c != 0) {
+                return c;
+            }
+            return Integer.compare(a.getScoreRate() == null ? 100 : a.getScoreRate(),
+                    b.getScoreRate() == null ? 100 : b.getScoreRate());
+        });
+        List<DiagnosisVO.WeakQuestion> top = allWeak.size() <= WEAK_TOP_N ? allWeak : allWeak.subList(0, WEAK_TOP_N);
+        vo.setWeakTop3(new ArrayList<>(top));
+        return ctx;
+    }
+
+    private Map<String, Object> buildDiagnosisFacts(DiagnosisContext ctx, DiagnosisVO.WeakQuestion focus) {
+        DiagnosisVO vo = ctx.vo;
+        RecordDetailVO detail = ctx.detail;
+        int total = vo.getTotalScore() == null ? 0 : vo.getTotalScore();
+        int got = vo.getScore() == null ? 0 : vo.getScore();
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("exam_name", detail.getExamName());
+        facts.put("score", got);
+        facts.put("total_score", total);
+        facts.put("score_rate_pct", vo.getScoreRate());
+        facts.put("correct_number", vo.getCorrectNumber());
+        facts.put("incorrect_number", vo.getInCorrectNumber());
+        facts.put("question_count", ctx.allQuestions.size());
+        facts.put("submitted_at", detail.getEndTime() == null ? null : detail.getEndTime().toString());
+        List<Map<String, Object>> weakFacts = new ArrayList<>();
+        for (DiagnosisVO.WeakQuestion w : vo.getWeakTop3()) {
+            Map<String, Object> wf = new LinkedHashMap<>();
+            wf.put("question_no", w.getQuestionNo());
+            wf.put("type", w.getTypeName());
+            // 只给模型做题所需的最小事实：题干与评语截断，避免长 prompt 拖慢本机模型
+            wf.put("subject_name", truncateText(w.getSubjectName(), 160));
+            wf.put("score", w.getScore());
+            wf.put("full_score", w.getFullScore());
+            wf.put("score_rate_pct", w.getScoreRate());
+            wf.put("lost_score", w.getLostScore());
+            wf.put("teacher_comment", truncateText(cleanPlain(w.getTeacherComment()), 120));
+            weakFacts.add(wf);
+        }
+        facts.put("weak_top3", weakFacts);
+        if (focus != null) {
+            Map<String, Object> fq = new LinkedHashMap<>();
+            fq.put("question_no", focus.getQuestionNo());
+            fq.put("type", focus.getTypeName());
+            fq.put("subject_name", truncateText(focus.getSubjectName(), 500));
+            fq.put("student_answer", truncateText(cleanPlain(focus.getStudentAnswer()), 500));
+            fq.put("right_answer", truncateText(cleanPlain(focus.getRightAnswer()), 500));
+            String optionsText = loadQuestionOptionsText(focus);
+            if (!optionsText.isEmpty()) {
+                fq.put("options", truncateText(optionsText, 600));
+            }
+            fq.put("score", focus.getScore());
+            fq.put("full_score", focus.getFullScore());
+            fq.put("score_rate_pct", focus.getScoreRate());
+            fq.put("lost_score", focus.getLostScore());
+            fq.put("teacher_comment", truncateText(cleanPlain(focus.getTeacherComment()), 300));
+            facts.put("focus_question", fq);
+        }
+        return facts;
+    }
+
+    /** 追问时把题目选项（如 A. 冒泡排序；B. 快速排序）一并交给模型，避免模型猜错选项内容。 */
+    private String loadQuestionOptionsText(DiagnosisVO.WeakQuestion focus) {
+        if (focus == null || focus.getSubjectId() == null) {
+            return "";
+        }
+        try {
+            QuestionVO q = questionGateway.get(focus.getType() == null ? 0 : focus.getType(), focus.getSubjectId());
+            if (q == null || q.getOptions() == null || q.getOptions().isEmpty()) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (QuestionVO.OptionVO opt : q.getOptions()) {
+                if (opt == null) {
+                    continue;
+                }
+                String name = cleanPlain(opt.getOptionName());
+                String content = cleanPlain(opt.getOptionContent());
+                if (name.isEmpty() && content.isEmpty()) {
+                    continue;
+                }
+                if (sb.length() > 0) {
+                    sb.append("；");
+                }
+                sb.append(name).append(". ").append(content);
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static List<DiagnosisVO.CourseCitation> parseCourseCitations(JsonNode data) {
+        List<DiagnosisVO.CourseCitation> cits = new ArrayList<>();
+        JsonNode arr = data.path("course_citations");
+        if (arr.isArray()) {
+            for (JsonNode c : arr) {
+                DiagnosisVO.CourseCitation cc = new DiagnosisVO.CourseCitation();
+                cc.setIndex(c.path("index").asInt(0));
+                cc.setTitle(c.path("title").asText("课件"));
+                cc.setChunkIndex(c.hasNonNull("chunk_index") ? c.path("chunk_index").asInt() : null);
+                cc.setScore(c.hasNonNull("score") ? c.path("score").asDouble() : null);
+                cc.setText(c.path("text").asText(""));
+                cits.add(cc);
+            }
+        }
+        return cits;
+    }
+
+    private static String questionKey(Integer type, Long id) {
+        return (type == null ? 0 : type) + ":" + id;
+    }
+
+    private static String cleanPlain(String s) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.replaceAll("<[^>]+>", " ")
+                .replace("&nbsp;", " ")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&");
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    private static String truncateText(String s, int max) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.trim();
+        return t.length() <= max ? t : t.substring(0, max);
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        String s = node.path(field).asText("");
+        return s.isEmpty() ? null : s;
     }
 
     // ------------------------------------------------------------ R5-3 阅卷与发布成绩

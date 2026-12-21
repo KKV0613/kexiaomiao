@@ -3,241 +3,250 @@
     <CatArt variant="peek" :size="72" class="title-cat" />
     <h2 class="page-title">{{ isManager ? '成绩管理' : '我的成绩' }}</h2>
     <p class="page-desc">
-      <span v-if="isManager">批改主观题并发布成绩，或按「试卷 × 班级」查看班级整体成绩分析。</span>
+      <span v-if="isManager">查看并批改自己试卷的答卷、发布成绩；班级整体情况请切到「班级分析」。</span>
       <span v-else>这里只展示老师已经发布的成绩；未发布的考试等老师批改并发布后再来查看。</span>
     </p>
 
-    <!-- R5-4：教师端两个横向页签头 -->
-    <div v-if="isManager" class="section-tabs" role="tablist" aria-label="成绩管理功能分区">
-      <button
-        class="section-tab"
-        :class="{ active: activeTab === 'console' }"
-        role="tab"
-        :aria-selected="activeTab === 'console'"
-        @click="switchTab('console')"
-      >
-        <span class="st-num">壹</span>
-        <span class="st-copy">
-          <b>阅卷与发布</b>
-          <small>复核主观题 · 按班级发布或撤回成绩</small>
-        </span>
-      </button>
-      <button
-        class="section-tab"
-        role="tab"
-        :class="{ active: activeTab === 'analysis' }"
-        :aria-selected="activeTab === 'analysis'"
-        @click="switchTab('analysis')"
-      >
-        <span class="st-num">贰</span>
-        <span class="st-copy">
-          <b>班级成绩分析</b>
-          <small>得分率分段 · 各题得分率 · 一眼看懂整班</small>
-        </span>
-      </button>
-    </div>
-
-    <!-- ================= 教师 ================= -->
+    <!-- ================= 教师：我的试卷 / 班级分析 两个独立页 ================= -->
     <template v-if="isManager">
-      <template v-if="activeTab === 'console'">
-      <!-- 成绩发布台 -->
-      <section class="console-box">
-        <div class="console-head">
-          <CatArt variant="paper" :size="86" class="console-cat" />
-          <div class="console-copy">
-            <h3 class="console-title">成绩发布台</h3>
-            <p class="console-desc">
-              按「试卷 × 班级」发布：主观题全部复核完才能发布；发布后对应班级学生才会在「我的成绩」看到分数与评语，并收到站内消息。可随时撤回。
-            </p>
-          </div>
-          <el-button size="small" :loading="consoleLoading" @click="loadConsole">刷新</el-button>
-        </div>
+      <div class="record-top-tabs" role="tablist" aria-label="成绩管理视图">
+        <button
+          type="button"
+          class="record-top-tab"
+          :class="{ active: topTab === 'papers' }"
+          role="tab"
+          :aria-selected="topTab === 'papers'"
+          @click="switchTop('papers')"
+        >我的试卷</button>
+        <button
+          type="button"
+          class="record-top-tab"
+          :class="{ active: topTab === 'analysis' }"
+          role="tab"
+          :aria-selected="topTab === 'analysis'"
+          @click="switchTop('analysis')"
+        >班级分析</button>
+      </div>
 
-        <div v-if="consoleRows.length" class="console-table-wrap">
-          <el-table :data="consoleRows" v-loading="consoleLoading" size="small" style="width: 100%">
-            <el-table-column prop="examName" label="试卷" min-width="180" />
-            <el-table-column label="班级" min-width="180">
-              <template #default="{ row }">{{ row.className || `班级 #${row.classId}` }}</template>
-            </el-table-column>
-            <el-table-column label="已交卷 / 班级人数" width="140">
-              <template #default="{ row }">
-                <b>{{ row.submittedCount }}</b><span class="muted"> / {{ row.memberCount }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="主观题批改" width="130">
-              <template #default="{ row }">
-                <el-tag v-if="row.pendingReviewCount > 0" type="warning" size="small">待批改 {{ row.pendingReviewCount }} 份</el-tag>
-                <el-tag v-else type="success" size="small" effect="plain">已批改</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="发布状态" width="170">
-              <template #default="{ row }">
-                <template v-if="row.scoreReleased === 1">
-                  <el-tag type="success" size="small">已发布</el-tag>
-                  <span v-if="row.scoreReleaseTime" class="muted rel-time">{{ fmt(row.scoreReleaseTime) }}</span>
-                </template>
-                <el-tag v-else type="info" size="small">待发布</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="250" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" :disabled="row.submittedCount === 0" @click="goGradeBy(row)">
-                  去批改
-                </el-button>
-                <el-button
-                  v-if="row.scoreReleased !== 1"
-                  link
-                  type="success"
-                  :loading="releasingKey === `${row.examId}-${row.classId}`"
-                  @click="onRelease(row)"
-                >发布成绩</el-button>
-                <el-button
-                  v-else
-                  link
-                  type="danger"
-                  :loading="releasingKey === `${row.examId}-${row.classId}`"
-                  @click="onWithdraw(row)"
-                >撤回</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-        <el-empty v-else-if="!consoleLoading" :image="false" description="还没有可发布的「试卷 × 班级」——先到「试卷与考试」把试卷发布到班级。">
-          <CatArt variant="reading" :size="150" class="empty-cat" />
-        </el-empty>
-      </section>
-
-      <!-- 待批改队列：只有点「去批改」后才展示，平时不铺逐人分数表 -->
-      <section v-if="examIdFilter" class="queue-box">
-        <div class="queue-head">
-          <div>
-            <h3 class="queue-title">待批改答卷</h3>
-            <p class="queue-desc">按试卷筛选查看答卷，点「批改」给主观题终评分；批完回到发布台发布成绩。</p>
-          </div>
-          <el-button size="small" @click="clearExamFilter">收起待批改队列</el-button>
-        </div>
-        <el-table :data="rows" v-loading="loading" style="width: 100%">
-          <el-table-column prop="recordId" label="答卷号" width="90" />
-          <el-table-column label="答卷人" width="130">
-            <template #default="{ row }">{{ nameOf(row.userId) }}</template>
-          </el-table-column>
-          <el-table-column prop="examName" label="试卷" min-width="180" />
-          <el-table-column label="得分" width="110">
-            <template #default="{ row }">
-              <b class="score">{{ row.score }}</b><span class="muted"> / {{ row.totalScore ?? '—' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.submitStatus === 1 ? 'success' : 'warning'" size="small">
-                {{ row.submitStatus === 1 ? '已交卷' : '作答中' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="endTime" label="交卷时间" width="170" />
-          <el-table-column label="操作" width="140" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="open(row)">复盘</el-button>
-              <el-button v-if="row.submitStatus === 1" link type="warning" @click="openGrade(row)">批改</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <el-pagination
-          style="margin-top: 14px"
-          layout="total, prev, pager, next"
-          :total="total"
-          :page-size="pageSize"
-          :current-page="pageNum"
-          @current-change="onPage"
-        />
-      </section>
-      </template>
-
-      <!-- R5-4 班级成绩分析：按试卷×班级、得分率口径 -->
-      <template v-else>
-        <section class="analysis-box" v-loading="analysisLoading">
+      <template v-if="topTab === 'papers'">
+        <!-- 我的试卷：一张试卷一行，点进去再按班级查看 -->
+        <section v-if="!detailExamId" class="bind-box">
           <div class="console-head">
-            <CatArt variant="scholar" :size="82" class="console-cat" />
+            <CatArt variant="paper" :size="72" class="console-cat" />
             <div class="console-copy">
-              <h3 class="console-title">班级成绩分析</h3>
+              <h3 class="console-title">我的试卷</h3>
               <p class="console-desc">
-                每张试卷总分不同，所以分布与各题难度都按「得分率 = 得分 ÷ 卷面总分」计算：先选试卷，再选所教班级。
+                一张试卷一行；点进试卷后切换班级查看答卷批改，主观题全部批改完才能发布成绩。
               </p>
             </div>
-            <el-button size="small" :loading="analysisLoading" @click="loadAnalysis">刷新</el-button>
+            <el-button size="small" :loading="consoleLoading" @click="loadConsole()">刷新</el-button>
           </div>
 
-          <div class="analysis-pickers">
-            <div class="picker-item">
-              <span class="picker-label">试卷</span>
-              <el-select v-model="anaExamId" placeholder="选择试卷" style="width: 240px" @change="onAnaExamChange">
-                <el-option v-for="e in anaExamOptions" :key="e.examId" :label="e.examName" :value="e.examId" />
-              </el-select>
+          <div v-if="examGroups.length" v-loading="consoleLoading" class="bind-list" role="list">
+            <div
+              v-for="g in examGroups"
+              :key="g.examId"
+              class="bind-row exam-row"
+              role="button"
+              tabindex="0"
+              @click="enterExam(g.examId)"
+              @keydown.enter.prevent="enterExam(g.examId)"
+              @keydown.space.prevent="enterExam(g.examId)"
+            >
+              <div class="bind-main">
+                <div class="bind-title-line">
+                  <span class="bind-exam">{{ g.examName }}</span>
+                  <el-tag v-if="g.pending > 0" type="warning" size="small">待批改 {{ g.pending }} 题</el-tag>
+                  <el-tag v-else-if="g.submitted > 0" type="success" size="small" effect="plain">已批改</el-tag>
+                  <el-tag v-else type="info" size="small" effect="plain">暂无答卷</el-tag>
+                  <el-tag v-if="g.released === 'all'" type="success" size="small">已发布</el-tag>
+                  <el-tag v-else-if="g.released === 'some'" type="info" size="small">部分已发布</el-tag>
+                  <el-tag v-else-if="g.submitted > 0" type="info" size="small">待发布</el-tag>
+                </div>
+                <div class="bind-meta">
+                  <span>{{ g.rows.length }} 个班级</span>
+                  <span>已交卷 <b>{{ g.submitted }}</b> / {{ g.members }}</span>
+                  <span class="bind-class-names">{{ g.classNames }}</span>
+                </div>
+              </div>
+              <div class="bind-actions" @click.stop>
+                <el-button size="small" @click="openPaperPreview(g.examId)">查看试卷</el-button>
+                <el-button
+                  v-if="g.submitted > 0"
+                  size="small"
+                  :type="g.pending > 0 ? 'primary' : 'default'"
+                  @click="enterExam(g.examId)"
+                >{{ g.pending > 0 ? '批改答卷' : '查看批改' }}</el-button>
+              </div>
             </div>
-            <div class="picker-item">
-              <span class="picker-label">班级</span>
-              <el-select v-model="anaClassId" placeholder="选择班级" style="width: 280px" @change="loadAnalysis">
-                <el-option v-for="c in anaClassOptions" :key="c.classId" :label="c.className || `班级 #${c.classId}`" :value="c.classId" />
-              </el-select>
+          </div>
+          <el-empty v-else-if="!consoleLoading" :image="false" description="还没有可批改的试卷——先到「试卷与考试」把试卷发布到班级。">
+            <CatArt variant="reading" :size="150" class="empty-cat" />
+          </el-empty>
+        </section>
+
+        <!-- 试卷详情：列表整块收起，返回 + 班级切换 + 答卷队列占满 -->
+        <template v-else>
+          <div class="detail-top">
+            <el-button size="small" @click="backToPapers">← 返回我的试卷</el-button>
+            <div class="workspace-title">
+              <span class="workspace-exam">{{ detailExam?.examName || '试卷详情' }}</span>
             </div>
+            <el-button size="small" @click="detailExamId && openPaperPreview(detailExamId)">查看试卷</el-button>
+          </div>
+
+          <div v-if="detailExam" class="class-bar">
+            <span class="class-bar-label">班级</span>
+            <div class="class-chips" role="tablist" aria-label="选择班级">
+              <button
+                v-for="r in detailExam.rows"
+                :key="rowKey(r)"
+                type="button"
+                class="class-chip"
+                :class="{ active: rowKey(r) === selectedKey }"
+                role="tab"
+                :aria-selected="rowKey(r) === selectedKey"
+                @click="selectClass(r)"
+              >
+                <span class="class-chip-name">{{ r.className || `班级 #${r.classId}` }}</span>
+                <span class="class-chip-status">{{ classStatusLabel(r) }}</span>
+              </button>
+            </div>
+            <el-button v-if="selectedRow" size="small" @click="goAnalysisFromClass">班级分析</el-button>
+            <el-button
+              v-if="selectedRow && selectedRow.scoreReleased === 1"
+              size="small"
+              type="danger"
+              plain
+              :loading="releasingKey === selectedKey"
+              @click="onWithdraw(selectedRow)"
+            >撤回发布</el-button>
+          </div>
+
+          <section v-if="selectedRow" class="workspace-box">
+          <div class="queue-head">
+            <div>
+              <h3 class="queue-title">答卷与批改</h3>
+              <p class="queue-desc">点「批改」给主观题终评分；已批完的可点「查看/改分」，全部批完出现「去发布成绩」。</p>
+            </div>
+            <div class="queue-progress">
+              <span v-if="selectedRow.submittedCount === 0" class="queue-count">暂无交卷</span>
+              <span v-else-if="queuePendingRecords > 0" class="queue-count">
+                待批改 <b>{{ queuePendingRecords }}</b> 份 · 已批改 {{ Math.max(0, selectedRow.submittedCount - queuePendingRecords) }} 份
+              </span>
+              <span v-else class="queue-count done">全部 {{ selectedRow.submittedCount }} 份已批改</span>
+              <el-button
+                v-if="selectedRow.submittedCount > 0 && selectedRow.pendingReviewCount === 0 && selectedRow.scoreReleased !== 1"
+                size="small"
+                type="success"
+                :loading="releasingKey === selectedKey"
+                @click="onRelease(selectedRow)"
+              >去发布成绩</el-button>
+            </div>
+          </div>
+
+          <div v-if="rows.length" v-loading="loading" class="queue-list">
+            <div v-for="row in rows" :key="row.recordId" class="queue-row">
+              <div class="queue-main">
+                <div class="queue-title-line">
+                  <b class="queue-name">{{ nameOf(row.userId) }}</b>
+                  <span class="queue-id">答卷 #{{ row.recordId }}</span>
+                  <el-tag :type="row.submitStatus === 1 ? 'success' : 'warning'" size="small">
+                    {{ row.submitStatus === 1 ? '已交卷' : '作答中' }}
+                  </el-tag>
+                  <el-tag v-if="row.submitStatus === 1 && row.pendingReviewCount > 0" type="warning" size="small" effect="plain">
+                    待批改 {{ row.pendingReviewCount }} 题
+                  </el-tag>
+                  <el-tag v-else-if="row.submitStatus === 1" type="success" size="small" effect="plain">已批改</el-tag>
+                </div>
+                <div class="queue-meta">
+                  <span>得分 <b>{{ row.score }}</b> / {{ row.totalScore ?? '—' }}</span>
+                  <span v-if="row.endTime">交卷 {{ row.endTime }}</span>
+                </div>
+              </div>
+              <div class="queue-actions">
+                <el-button size="small" @click="open(row)">复盘</el-button>
+                <el-button v-if="row.submitStatus === 1 && row.pendingReviewCount > 0" size="small" type="warning" plain @click="openGrade(row)">批改</el-button>
+                <el-button v-else-if="row.submitStatus === 1" size="small" @click="openGrade(row)">查看/改分</el-button>
+              </div>
+            </div>
+          </div>
+          <el-empty v-else-if="!loading" :image="false" description="这个班还没有学生交卷，等学生提交后再来批改。" />
+          <el-pagination
+            v-if="total > pageSize"
+            style="margin-top: 14px"
+            layout="total, prev, pager, next"
+            :total="total"
+            :page-size="pageSize"
+            :current-page="pageNum"
+            @current-change="onPage"
+          />
+          </section>
+        </template>
+      </template>
+
+      <!-- 班级分析：独立一页，顶部选试卷与班级 -->
+      <section v-else class="analysis-box analysis-page" v-loading="analysisLoading">
+        <div class="analysis-head">
+          <div class="console-copy">
+            <h3 class="console-title">班级成绩分析</h3>
+            <p class="console-desc">按得分率（得分 ÷ 卷面总分）统计分布与各题难度。</p>
+          </div>
+          <div class="analysis-status">
             <el-tag v-if="analysis" effect="plain" size="small">卷面总分 {{ analysis.totalScore }} 分</el-tag>
             <el-tag v-if="analysis" :type="analysis.scoreReleased === 1 ? 'success' : 'info'" size="small">
               {{ analysis.scoreReleased === 1 ? '成绩已发布' : '成绩待发布' }}
             </el-tag>
+            <el-button size="small" :loading="analysisLoading" @click="loadAnalysis">刷新</el-button>
           </div>
+        </div>
+        <div class="ana-picker-row">
+          <el-select
+            v-model="anaExamId"
+            size="small"
+            placeholder="选择试卷"
+            class="ana-select ana-select-exam"
+            :disabled="!anaExamOptions.length"
+            @change="onAnaExamChange"
+          >
+            <el-option v-for="e in anaExamOptions" :key="e.examId" :label="e.examName" :value="e.examId" />
+          </el-select>
+          <el-select
+            v-model="anaClassId"
+            size="small"
+            placeholder="选择班级"
+            class="ana-select ana-select-class"
+            :disabled="!anaClassOptions.length"
+            @change="onAnaClassChange"
+          >
+            <el-option v-for="c in anaClassOptions" :key="c.classId" :label="c.className || `班级 #${c.classId}`" :value="c.classId" />
+          </el-select>
+        </div>
 
-          <div v-if="!anaExamOptions.length" class="empty-published" style="padding: 28px 0">
-            <CatArt variant="reading" :size="160" class="empty-cat" />
-            <p class="empty-title">还没有可分析的试卷</p>
-            <p class="empty-desc">先到「试卷与考试」把试卷发布到自己的教学班，这里就会出现对应分析。</p>
-          </div>
-
-          <template v-else-if="analysis">
-            <!-- KPI 卡 -->
-            <el-row :gutter="12" class="ana-kpis">
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.submittedCount }}<small> / {{ analysis.memberCount }}</small></div>
-                  <div class="kpi-lbl">已交卷 / 班级人数</div>
-                  <div class="kpi-sub">提交率 {{ analysis.submitRate }}%</div>
-                </div>
-              </el-col>
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.avgScore }}<small> / {{ analysis.totalScore }}</small></div>
-                  <div class="kpi-lbl">平均分</div>
-                  <div class="kpi-sub">平均得分率 {{ analysis.avgRate }}%</div>
-                </div>
-              </el-col>
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.maxScore }}<small> 分</small></div>
-                  <div class="kpi-lbl">最高分</div>
-                  <div class="kpi-sub">得分率 {{ analysis.maxRate }}%</div>
-                </div>
-              </el-col>
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.minScore }}<small> 分</small></div>
-                  <div class="kpi-lbl">最低分</div>
-                  <div class="kpi-sub">得分率 {{ analysis.minRate }}%</div>
-                </div>
-              </el-col>
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.passRate }}<small>%</small></div>
-                  <div class="kpi-lbl">及格率</div>
-                  <div class="kpi-sub">得分率 ≥ 60%</div>
-                </div>
-              </el-col>
-              <el-col :span="4">
-                <div class="kpi">
-                  <div class="kpi-num">{{ analysis.excellentRate }}<small>%</small></div>
-                  <div class="kpi-lbl">优秀率</div>
-                  <div class="kpi-sub">得分率 ≥ 90%</div>
-                </div>
-              </el-col>
-            </el-row>
+          <template v-if="analysis">
+            <!-- 4 个核心指标，最高/最低分并入平均分卡副文 -->
+            <div class="ana-kpis">
+              <div class="kpi">
+                <div class="kpi-num">{{ analysis.submittedCount }}<small> / {{ analysis.memberCount }}</small></div>
+                <div class="kpi-lbl">已交卷 / 班级人数</div>
+                <div class="kpi-sub">提交率 {{ analysis.submitRate }}%</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-num">{{ analysis.avgScore }}<small> / {{ analysis.totalScore }}</small></div>
+                <div class="kpi-lbl">平均分</div>
+                <div class="kpi-sub">得分率 {{ analysis.avgRate }}% · 最高 {{ analysis.maxScore }}（{{ analysis.maxRate }}%） · 最低 {{ analysis.minScore }}（{{ analysis.minRate }}%）</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-num">{{ analysis.passRate }}<small>%</small></div>
+                <div class="kpi-lbl">及格率</div>
+                <div class="kpi-sub">得分率 ≥ 60%</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-num">{{ analysis.excellentRate }}<small>%</small></div>
+                <div class="kpi-lbl">优秀率</div>
+                <div class="kpi-sub">得分率 ≥ 90%</div>
+              </div>
+            </div>
 
             <div v-if="analysis.submittedCount === 0" class="ana-empty-tip">
               <CatArt variant="sleep" :size="96" class="empty-cat" />
@@ -370,8 +379,12 @@
               </div>
             </div>
           </template>
+          <el-empty
+            v-else-if="!analysisLoading"
+            :image="false"
+            :description="anaExamId && anaClassId ? '这次考试暂时没有可分析的答卷。' : '还没有可分析的试卷——先发布试卷并等学生交卷。'"
+          />
         </section>
-      </template>
     </template>
 
     <!-- ================= 学生：只看已发布的成绩 ================= -->
@@ -473,7 +486,7 @@
     <!-- 教师批改弹窗（居中）：宽屏左右两栏，窄屏自动堆叠 -->
     <el-dialog
       v-model="gradeDrawer"
-      :title="gradeDetail ? `批改答卷：${gradeDetail.examName}（答卷 #${gradeDetail.recordId}）` : '批改答卷'"
+      :title="gradeDetail ? `${pendingSubjective.length ? '批改答卷' : '查看答卷'}：${gradeDetail.examName}（答卷 #${gradeDetail.recordId}）` : '答卷批改'"
       width="min(920px, calc(100vw - 48px))"
       align-center
       append-to-body
@@ -601,12 +614,22 @@
                     />
                   </div>
                   <div class="grade-actions">
+                    <span v-if="pendingSubjective.length > 1" class="grade-actions-hint">本份还有 {{ pendingSubjective.length }} 题待批</span>
                     <el-button
                       type="primary"
+                      plain
                       size="small"
                       :loading="gradingId === a.answerId"
                       @click="saveGrade(a)"
                     >保存批改</el-button>
+                    <el-button
+                      type="primary"
+                      size="small"
+                      :loading="gradingId === a.answerId"
+                      :disabled="a.gradeStatus === 3 && !hasNextPending"
+                      :title="a.gradeStatus !== 3 || hasNextPending ? '保存本份并继续处理下一题/下一份' : '已是最后一份待批答卷'"
+                      @click="saveGrade(a, true)"
+                    >{{ nextActionLabel(a) }}</el-button>
                   </div>
                 </div>
               </aside>
@@ -615,6 +638,42 @@
         </template>
       </div>
     </el-dialog>
+
+    <!-- 查看试卷：只预览卷面题目、分值与参考答案，不进入批改 -->
+    <el-drawer v-model="paperDrawer" :title="paper?.examinationName || '查看试卷'" size="620px">
+      <div v-loading="paperLoading" class="paper-preview">
+        <template v-if="paper">
+          <el-descriptions :column="2" border size="small" style="margin-bottom: 14px">
+            <el-descriptions-item label="试卷名">{{ paper.examinationName }}</el-descriptions-item>
+            <el-descriptions-item label="总分">{{ paper.totalScore }} 分</el-descriptions-item>
+            <el-descriptions-item label="题量">{{ paper.questionCount }} 题</el-descriptions-item>
+            <el-descriptions-item label="时长">
+              {{ paper.durationMinute > 0 ? `${paper.durationMinute} 分钟` : '不限时' }}
+            </el-descriptions-item>
+          </el-descriptions>
+          <div v-for="(q, i) in paper.questions || []" :key="i" class="qitem">
+            <div class="qhead">
+              <el-tag size="small">{{ q.typeName }}</el-tag>
+              <span class="idx">{{ i + 1 }}.</span>
+              <span class="stem" v-html="q.subjectName"></span>
+              <span class="score">{{ q.score }} 分</span>
+            </div>
+            <div v-if="q.options?.length" class="opts">
+              <div v-for="o in q.options" :key="o.id" class="opt">
+                <b>{{ o.optionName }}.</b>
+                <span>{{ o.optionContent }}</span>
+              </div>
+            </div>
+            <div v-if="q.answer" class="ans">
+              <el-tag type="success" size="small">参考答案：{{ plain(q.answer) || '—' }}</el-tag>
+              <span v-if="q.analysis" class="analysis">解析：{{ plain(q.analysis) }}</span>
+            </div>
+          </div>
+          <el-empty v-if="!(paper.questions || []).length" :image="false" description="这份试卷暂时没有题目。" />
+        </template>
+        <el-empty v-else-if="!paperLoading" :image="false" description="没有找到这份试卷的卷面内容。" />
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -623,7 +682,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  fetchAllRecords, fetchClassAnalysis, fetchMyRecords, fetchRecord, fetchScoreConsole, fetchUserBrief,
+  fetchAllRecords, fetchClassAnalysis, fetchMyRecords, fetchPaper, fetchRecord, fetchScoreConsole, fetchUserBrief,
   gradeAnswer, releaseScore, withdrawScore, type ClassAnalysisVO, type ScoreConsoleVO
 } from '@/api'
 import { useUserStore } from '@/stores/user'
@@ -645,31 +704,99 @@ const pageSize = ref(10)
 const total = ref(0)
 const examIdFilter = ref('')
 
-// 成绩发布台
+// 成绩管理：顶部「我的试卷 / 班级分析」两个独立页；试卷详情按班级切换
 const consoleRows = ref<ScoreConsoleVO[]>([])
 const consoleLoading = ref(false)
 const releasingKey = ref('')
-
-// R5-4：两个横向页签 + 班级成绩分析
-const activeTab = ref<'console' | 'analysis'>('console')
+const selectedKey = ref('')
+const topTab = ref<'papers' | 'analysis'>('papers')
+const detailExamId = ref<number | null>(null)
+let initialExamId = ''
 const analysis = ref<ClassAnalysisVO | null>(null)
 const analysisLoading = ref(false)
 const anaExamId = ref<number | undefined>(undefined)
 const anaClassId = ref<number | undefined>(undefined)
-const anaExamOptions = computed(() => {
-  const seen = new Set<number>()
-  const out: { examId: number; examName: string }[] = []
+
+// 查看试卷（卷面预览）
+const paperDrawer = ref(false)
+const paperLoading = ref(false)
+const paper = ref<any>(null)
+
+function rowKey(row: Pick<ScoreConsoleVO, 'examId' | 'classId'>) {
+  return `${row.examId}-${row.classId}`
+}
+const selectedRow = computed(
+  () => consoleRows.value.find((r) => rowKey(r) === selectedKey.value) || null
+)
+
+type ExamGroup = {
+  examId: number
+  examName: string
+  rows: ScoreConsoleVO[]
+  submitted: number
+  members: number
+  pending: number
+  released: 'all' | 'some' | 'none'
+  classNames: string
+}
+const examGroups = computed<ExamGroup[]>(() => {
+  const map = new Map<number, { examId: number; examName: string; rows: ScoreConsoleVO[] }>()
   for (const r of consoleRows.value) {
-    if (!seen.has(r.examId)) {
-      seen.add(r.examId)
-      out.push({ examId: r.examId, examName: r.examName || `试卷 #${r.examId}` })
+    let g = map.get(r.examId)
+    if (!g) {
+      g = { examId: r.examId, examName: r.examName, rows: [] }
+      map.set(r.examId, g)
     }
+    g.rows.push(r)
   }
-  return out
+  return [...map.values()].map((g) => {
+    const submitted = g.rows.reduce((s, r) => s + (r.submittedCount || 0), 0)
+    const members = g.rows.reduce((s, r) => s + (r.memberCount || 0), 0)
+    const pending = g.rows.reduce((s, r) => s + (r.pendingReviewCount || 0), 0)
+    const withSubmit = g.rows.filter((r) => r.submittedCount > 0)
+    const releasedCount = withSubmit.filter((r) => r.scoreReleased === 1).length
+    const released: ExamGroup['released'] =
+      withSubmit.length > 0 && releasedCount === withSubmit.length
+        ? 'all'
+        : releasedCount > 0
+          ? 'some'
+          : 'none'
+    const classNames = g.rows.map((r) => r.className || `班级 #${r.classId}`).join('、')
+    return { ...g, submitted, members, pending, released, classNames }
+  })
+})
+const detailExam = computed(() => examGroups.value.find((g) => g.examId === detailExamId.value) || null)
+
+const anaExamOptions = computed(() => {
+  const map = new Map<number, string>()
+  for (const r of consoleRows.value) {
+    if (!map.has(r.examId)) map.set(r.examId, r.examName)
+  }
+  return [...map.entries()].map(([examId, examName]) => ({ examId, examName }))
 })
 const anaClassOptions = computed(() =>
-  consoleRows.value.filter((r) => r.examId === anaExamId.value)
+  consoleRows.value
+    .filter((r) => r.examId === anaExamId.value)
+    .map((r) => ({ classId: r.classId, className: r.className || `班级 #${r.classId}` }))
 )
+
+function classStatusLabel(row: ScoreConsoleVO) {
+  if (row.submittedCount === 0) return '暂无答卷'
+  if (row.pendingReviewCount > 0) return `待批改 ${row.pendingReviewCount} 题`
+  if (row.scoreReleased === 1) return '已批改 · 已发布'
+  return '已批改 · 待发布'
+}
+
+const queuePendingRecords = computed(
+  () => rows.value.filter((r: any) => r.submitStatus === 1 && (r.pendingReviewCount || 0) > 0).length
+)
+function nextPendingRecord(currentRecordId?: number) {
+  return (
+    rows.value.find(
+      (r: any) => r.recordId !== currentRecordId && r.submitStatus === 1 && (r.pendingReviewCount || 0) > 0
+    ) || null
+  )
+}
 
 // AI 初评富结构解析
 function aiInfo(a: any): any {
@@ -811,6 +938,13 @@ const subjectiveList = computed<any[]>(() =>
 const pendingSubjective = computed<any[]>(() =>
   subjectiveList.value.filter((a: any) => a.gradeStatus !== 3 && (a.answer || '').trim() !== '')
 )
+const hasNextPending = computed(() => !!nextPendingRecord(gradeDetail.value?.recordId))
+
+function nextActionLabel(a: any) {
+  if (a.gradeStatus === 3) return '保存并下一份'
+  if (pendingSubjective.value.length > 1) return '保存并下一题'
+  return hasNextPending.value ? '保存并下一份' : '保存并完成'
+}
 const subjectiveGot = computed(() =>
   subjectiveList.value.reduce((sum, a: any) => sum + (typeof a.score === 'number' ? a.score : 0), 0)
 )
@@ -850,22 +984,58 @@ function fmt(s?: string) {
   return String(s).replace('T', ' ').slice(5, 16)
 }
 
-async function loadConsole() {
+function syncAnalysisSelection() {
+  const sel = selectedRow.value
+  if (!anaExamId.value || !anaExamOptions.value.some((e) => e.examId === anaExamId.value)) {
+    anaExamId.value = sel?.examId ?? anaExamOptions.value[0]?.examId
+  }
+  if (!anaClassId.value || !anaClassOptions.value.some((c) => c.classId === anaClassId.value)) {
+    const sameExamSel = sel && sel.examId === anaExamId.value ? sel.classId : undefined
+    anaClassId.value = sameExamSel ?? anaClassOptions.value[0]?.classId
+  }
+}
+
+async function loadConsole(opts: { keepPage?: boolean } = {}) {
   if (!isManager.value) return
   consoleLoading.value = true
   try {
     const res = await fetchScoreConsole()
     consoleRows.value = res.data.data || []
-    // 分析页签的试卷/班级选项跟随发布台数据
-    if (!anaExamId.value || !anaExamOptions.value.some((e) => e.examId === anaExamId.value)) {
-      anaExamId.value = anaExamOptions.value[0]?.examId
-      anaClassId.value = undefined
+    if (initialExamId) {
+      const routed = consoleRows.value.find((r) => String(r.examId) === initialExamId)
+      if (routed) {
+        selectedKey.value = rowKey(routed)
+        detailExamId.value = routed.examId
+      }
+      initialExamId = ''
     }
-    if (!anaClassOptions.value.some((c) => c.classId === anaClassId.value)) {
-      anaClassId.value = anaClassOptions.value[0]?.classId
+    // 当前选中班级不存在时：优先待批改 -> 有答卷 -> 第一项
+    if (!consoleRows.value.some((r) => rowKey(r) === selectedKey.value)) {
+      const target =
+        consoleRows.value.find((r) => r.submittedCount > 0 && r.pendingReviewCount > 0) ||
+        consoleRows.value.find((r) => r.submittedCount > 0) ||
+        consoleRows.value[0]
+      selectedKey.value = target ? rowKey(target) : ''
     }
+    if (detailExamId.value != null && !examGroups.value.some((g) => g.examId === detailExamId.value)) {
+      detailExamId.value = null
+    }
+    syncAnalysisSelection()
+    const sel = selectedRow.value
+    examIdFilter.value = sel ? String(sel.examId) : ''
+    if (sel && !opts.keepPage) pageNum.value = 1
+    if (sel) {
+      await reload()
+    } else {
+      rows.value = []
+      total.value = 0
+    }
+    if (topTab.value === 'analysis' && anaExamId.value && anaClassId.value) await loadAnalysis()
   } catch {
     consoleRows.value = []
+    selectedKey.value = ''
+    rows.value = []
+    total.value = 0
   } finally {
     consoleLoading.value = false
   }
@@ -875,12 +1045,14 @@ async function reload() {
   loading.value = true
   try {
     if (isManager.value) {
-      const params: { pageNum: number; pageSize: number; examId?: number } = {
+      const params: { pageNum: number; pageSize: number; examId?: number; classId?: number } = {
         pageNum: pageNum.value,
         pageSize: pageSize.value
       }
       const id = Number(examIdFilter.value)
       if (examIdFilter.value && !Number.isNaN(id)) params.examId = id
+      const selCls = selectedRow.value
+      if (selCls && String(selCls.examId) === examIdFilter.value) params.classId = selCls.classId
       const res = await fetchAllRecords(params)
       rows.value = res.data.data.list || []
       total.value = res.data.data.total || 0
@@ -903,8 +1075,8 @@ async function reload() {
 
 function reloadAll() {
   pageNum.value = 1
-  reload()
   if (isManager.value) loadConsole()
+  else reload()
 }
 
 function onPage(p: number) {
@@ -912,16 +1084,45 @@ function onPage(p: number) {
   reload()
 }
 
-function clearExamFilter() {
-  examIdFilter.value = ''
-  reloadAll()
+function enterExam(examId: number) {
+  const g = examGroups.value.find((x) => x.examId === examId)
+  if (!g) return
+  detailExamId.value = examId
+  const cur = g.rows.find((r) => rowKey(r) === selectedKey.value)
+  const target =
+    cur ||
+    g.rows.find((r) => r.pendingReviewCount > 0) ||
+    g.rows.find((r) => r.submittedCount > 0) ||
+    g.rows[0]
+  if (target) {
+    selectedKey.value = rowKey(target)
+    pageNum.value = 1
+    examIdFilter.value = String(target.examId)
+    reload()
+  }
+  nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
 }
 
-function switchTab(tab: 'console' | 'analysis') {
-  activeTab.value = tab
+function backToPapers() {
+  detailExamId.value = null
+  nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
+}
+
+function selectClass(row: ScoreConsoleVO) {
+  const key = rowKey(row)
+  if (selectedKey.value === key) return
+  selectedKey.value = key
+  pageNum.value = 1
+  examIdFilter.value = String(row.examId)
+  reload()
+}
+
+function switchTop(tab: 'papers' | 'analysis') {
+  topTab.value = tab
   if (tab === 'analysis') {
-    if (!consoleRows.value.length) loadConsole()
+    syncAnalysisSelection()
     if (anaExamId.value && anaClassId.value) loadAnalysis()
+    else analysis.value = null
   }
 }
 
@@ -930,31 +1131,54 @@ function onAnaExamChange() {
   loadAnalysis()
 }
 
-async function loadAnalysis() {
-  qFilter.value = 'all'
-  flashNo.value = null
-  if (!anaExamId.value || !anaClassId.value) {
-    analysis.value = null
-    return
-  }
-  analysisLoading.value = true
+function onAnaClassChange() {
+  loadAnalysis()
+}
+
+function goAnalysisFromClass() {
+  const sel = selectedRow.value
+  if (!sel) return
+  topTab.value = 'analysis'
+  anaExamId.value = sel.examId
+  anaClassId.value = sel.classId
+  loadAnalysis()
+  nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
+}
+
+async function openPaperPreview(examId: number) {
+  paperDrawer.value = true
+  paperLoading.value = true
+  paper.value = null
   try {
-    const res = await fetchClassAnalysis(anaExamId.value, anaClassId.value)
-    analysis.value = res.data.data || null
+    const res = await fetchPaper(examId)
+    paper.value = res.data.data || null
   } catch {
-    analysis.value = null
+    paperDrawer.value = false
   } finally {
-    analysisLoading.value = false
+    paperLoading.value = false
   }
 }
 
-function goGradeBy(row: ScoreConsoleVO) {
-  activeTab.value = 'console'
-  examIdFilter.value = String(row.examId)
-  reloadAll()
-  nextTick(() => {
-    document.querySelector('.queue-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  })
+async function loadAnalysis() {
+  qFilter.value = 'all'
+  flashNo.value = null
+  const eid = anaExamId.value
+  const cid = anaClassId.value
+  if (!eid || !cid) {
+    analysis.value = null
+    analysisLoading.value = false
+    return
+  }
+  const key = `${eid}-${cid}`
+  analysisLoading.value = true
+  try {
+    const res = await fetchClassAnalysis(eid, cid)
+    if (`${anaExamId.value}-${anaClassId.value}` === key) analysis.value = res.data.data || null
+  } catch {
+    if (`${anaExamId.value}-${anaClassId.value}` === key) analysis.value = null
+  } finally {
+    if (`${anaExamId.value}-${anaClassId.value}` === key) analysisLoading.value = false
+  }
 }
 
 async function onRelease(row: ScoreConsoleVO) {
@@ -963,7 +1187,7 @@ async function onRelease(row: ScoreConsoleVO) {
     return
   }
   if (row.pendingReviewCount > 0) {
-    ElMessage.warning(`还有 ${row.pendingReviewCount} 份主观题待复核，先点「去批改」批改完才能发布成绩`)
+    ElMessage.warning(`还有 ${row.pendingReviewCount} 道主观题待复核，先批改完才能发布成绩`)
     return
   }
   try {
@@ -980,8 +1204,7 @@ async function onRelease(row: ScoreConsoleVO) {
   try {
     await releaseScore({ examId: row.examId, classId: row.classId })
     ElMessage.success('成绩已发布，已通知该班学生')
-    await loadConsole()
-    await reload()
+    await loadConsole({ keepPage: true })
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -1004,7 +1227,7 @@ async function onWithdraw(row: ScoreConsoleVO) {
   try {
     await withdrawScore({ examId: row.examId, classId: row.classId })
     ElMessage.success('已撤回，成绩回到待发布')
-    await loadConsole()
+    await loadConsole({ keepPage: true })
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -1051,20 +1274,40 @@ function adoptAi(a: any) {
   ElMessage.success('已填入 AI 建议分与评语，可修改后再保存')
 }
 
-async function saveGrade(a: any) {
+async function saveGrade(a: any, goNext = false) {
   const form = gradeForm[a.answerId]
   if (!form || form.score == null) {
     ElMessage.warning('请填写终评分（0 ~ 满分）')
     return
   }
+  const recordId = gradeDetail.value?.recordId
   gradingId.value = a.answerId
   try {
     const res = await gradeAnswer({ answerId: a.answerId, score: form.score, comment: form.comment })
     gradeDetail.value = res.data.data
     fillGradeForm(gradeDetail.value)
     ElMessage.success('已保存批改')
-    await loadConsole()
-    await reload()
+    if (goNext && pendingSubjective.value.length > 0) {
+      ElMessage.info(`本份还有 ${pendingSubjective.value.length} 题待批改`)
+      await loadConsole({ keepPage: true })
+      nextTick(() => {
+        document.querySelector('.grade-card:not(.done)')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      })
+      return
+    }
+    await loadConsole({ keepPage: true })
+    if (goNext) {
+      const next = nextPendingRecord(recordId)
+      if (next) {
+        await openGrade(next)
+      } else {
+        gradeDrawer.value = false
+        ElMessage.success('全部答卷已批改完成，可以去发布成绩了')
+        nextTick(() => {
+          document.querySelector('.workspace-box')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
+      }
+    }
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -1075,10 +1318,15 @@ async function saveGrade(a: any) {
 onMounted(() => {
   const q = Number(route.query.examId)
   if (userStore.canManageExam && q && !Number.isNaN(q)) {
-    examIdFilter.value = String(q)
+    initialExamId = String(q)
   }
-  reload()
-  loadConsole()
+  if (isManager.value) loadConsole()
+  else reload()
+  // A4 学情卡「查看这道题」：带 recordId 进入时自动打开对应答卷复盘抽屉
+  const rid = Number(route.query.recordId)
+  if (rid && !Number.isNaN(rid)) {
+    open({ recordId: rid }).catch(() => {})
+  }
 })
 </script>
 
@@ -1635,6 +1883,566 @@ onMounted(() => {
   margin: 0;
   font-size: 12.5px;
   color: #64685e;
+}
+
+/* ---------- R5-5 教师成绩：试卷 × 班级列表 + 固定上下文工作区 ---------- */
+.bind-box {
+  border: 1px solid #d8cfbc;
+  border-radius: 12px;
+  background: #fbf8f0;
+  padding: 14px 16px 12px;
+  margin-bottom: 14px;
+}
+
+.bind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.bind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid #e3d9c4;
+  border-radius: 10px;
+  background: #fffdf7;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.bind-row:hover {
+  border-color: #b9a988;
+  background: #fffaf0;
+}
+
+.bind-row:focus-visible {
+  outline: 2px solid #2f4a3f;
+  outline-offset: 2px;
+}
+
+.bind-row.active {
+  border-color: #2f4a3f;
+  background: #f4efe2;
+}
+
+.bind-main {
+  flex: 1;
+  min-width: 220px;
+}
+
+.bind-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bind-exam {
+  font-family: var(--kx-serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #262b27;
+  letter-spacing: 0.02em;
+}
+
+.bind-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64685e;
+}
+
+.bind-meta b {
+  color: #2f4a3f;
+}
+
+.bind-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bind-actions .el-button + .el-button,
+.queue-actions .el-button + .el-button,
+.grade-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.workspace-box {
+  border: 1px solid #d8cfbc;
+  border-radius: 12px;
+  background: #fbf8f0;
+  padding: 14px 16px 16px;
+}
+
+.workspace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #d8cfbc;
+}
+
+.workspace-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.workspace-exam {
+  font-family: var(--kx-serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #2f4a3f;
+}
+
+.workspace-class {
+  font-size: 12px;
+  color: #64685e;
+}
+
+.workspace-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #ede4d1;
+  border: 1px solid #dfd2b8;
+}
+
+.ws-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-family: var(--kx-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #565b50;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.ws-tab:hover {
+  color: #2f4a3f;
+}
+
+.ws-tab:focus-visible {
+  outline: 2px solid #2f4a3f;
+  outline-offset: 2px;
+}
+
+.ws-tab.active {
+  background: #2f4a3f;
+  color: #fffdf7;
+}
+
+.ws-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #e7c9a4;
+  color: #5b3a1e;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.queue-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.queue-head {
+  flex-wrap: wrap;
+}
+
+.queue-count {
+  font-size: 12px;
+  color: #64685e;
+  white-space: nowrap;
+}
+
+.queue-count b {
+  font-size: 14px;
+  color: #2f4a3f;
+}
+
+.queue-count.done {
+  color: #2f6b4f;
+  font-weight: 600;
+}
+
+.queue-list {
+  margin-top: 4px;
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 2px;
+  border-bottom: 1px dashed #e0d5be;
+}
+
+.queue-row:last-child {
+  border-bottom: none;
+}
+
+.queue-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.queue-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.queue-name {
+  font-size: 13.5px;
+  color: #262b27;
+}
+
+.queue-id {
+  font-size: 11.5px;
+  color: #8b8a7e;
+}
+
+.queue-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64685e;
+}
+
+.queue-meta b {
+  color: #2f4a3f;
+}
+
+.queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.analysis-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.analysis-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.workspace-box .analysis-box {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+.ana-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.grade-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.grade-actions-hint {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: #8a6a3d;
+}
+
+/* ---------- R5-6 我的试卷 / 班级分析 独立页 + 查看试卷 ---------- */
+.record-top-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border: 1px solid #d8cfbc;
+  border-radius: 12px;
+  background: #f4eddd;
+}
+
+.record-top-tab {
+  padding: 7px 18px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  font-family: var(--kx-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #565b50;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.record-top-tab:hover {
+  color: #2f4a3f;
+}
+
+.record-top-tab:focus-visible {
+  outline: 2px solid #2f4a3f;
+  outline-offset: 2px;
+}
+
+.record-top-tab.active {
+  background: #2f4a3f;
+  color: #fffdf7;
+}
+
+.bind-class-names {
+  color: #8b8a7e;
+}
+
+.detail-top {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.detail-top .workspace-title {
+  flex: 1;
+}
+
+.detail-top .el-button + .el-button,
+.class-bar .el-button + .el-button {
+  margin-left: 0;
+}
+
+.class-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d8cfbc;
+  border-radius: 12px;
+  background: #fbf8f0;
+}
+
+.class-bar-label {
+  flex: none;
+  font-size: 12px;
+  color: #8b8a7e;
+}
+
+.class-chips {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.class-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid #e3d9c4;
+  border-radius: 9px;
+  background: #fffdf7;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--kx-sans);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.class-chip:hover {
+  border-color: #b9a988;
+}
+
+.class-chip:focus-visible {
+  outline: 2px solid #2f4a3f;
+  outline-offset: 2px;
+}
+
+.class-chip.active {
+  border-color: #2f4a3f;
+  background: #eef2ea;
+}
+
+.class-chip-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #262b27;
+}
+
+.class-chip-status {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #8a6a3d;
+}
+
+.class-chip.active .class-chip-status {
+  color: #2f4a3f;
+  font-weight: 600;
+}
+
+.workspace-class-title {
+  font-family: var(--kx-serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #2f4a3f;
+}
+
+.workspace-flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ana-select {
+  flex: 1;
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.ana-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.paper-preview {
+  min-height: 180px;
+}
+
+.paper-preview .qitem {
+  border-bottom: 1px dashed #e0d7c4;
+  padding: 12px 0;
+}
+
+.paper-preview .qhead {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  line-height: 1.6;
+}
+
+.paper-preview .idx {
+  font-weight: 600;
+}
+
+.paper-preview .stem {
+  flex: 1;
+}
+
+.paper-preview .score {
+  color: #2f4a3f;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.paper-preview .opts {
+  margin: 8px 0 6px 26px;
+  color: #43483f;
+}
+
+.paper-preview .opt {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  line-height: 1.7;
+}
+
+.paper-preview .opt :deep(p) {
+  display: inline;
+  margin: 0;
+}
+
+.paper-preview .ans {
+  margin-left: 26px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.paper-preview .analysis {
+  color: #64685e;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .ana-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ana-select {
+    flex: 1 1 100%;
+    max-width: none;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bind-row,
+  .ws-tab {
+    transition: none;
+  }
 }
 
 /* ---------- R5-4 班级成绩分析 ---------- */

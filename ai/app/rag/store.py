@@ -130,18 +130,94 @@ def count_points(client: QdrantClient | None = None) -> int:
         return int(r.json()["result"]["count"])
 
 
+def sample_chunks(course_id: int, doc_ids: list[str] | None = None,
+                  max_chunks: int = 12, max_chars: int = 420) -> list[dict[str, Any]]:
+    """抽取若干有代表性的课件片段（按所选课件范围），供「推荐问题」生成使用。
+
+    不走向量检索（没有现成 query），直接 scroll 出课程/所选课件的片段，按文档分组、
+    每份文档尽量均匀抽样，避免推荐问题只覆盖第一章或只剩一份课件。
+    """
+    client = get_client()
+    if not client.collection_exists(settings.qdrant_collection):
+        return []
+    must: list[qm.Condition] = [
+        qm.FieldCondition(key="metadata.course_id", match=qm.MatchValue(value=int(course_id)))
+    ]
+    ids = [str(x).strip() for x in (doc_ids or []) if str(x).strip()]
+    if ids:
+        must.append(qm.FieldCondition(key="metadata.doc_id", match=qm.MatchAny(any=ids)))
+    points, _ = client.scroll(
+        collection_name=settings.qdrant_collection,
+        scroll_filter=qm.Filter(must=must),
+        limit=300,
+        with_payload=True,
+    )
+    by_doc: dict[str, list[dict[str, Any]]] = {}
+    for p in points:
+        payload = p.payload or {}
+        md = payload.get("metadata") or {}
+        text = (payload.get("page_content") or "").strip()
+        if len(text) < 20:
+            continue
+        doc_id = str(md.get("doc_id") or "")
+        by_doc.setdefault(doc_id, []).append({
+            "doc_id": doc_id,
+            "title": md.get("title") or "课件",
+            "chunk_index": md.get("chunk_index"),
+            "text": text[:max_chars],
+        })
+    for items in by_doc.values():
+        items.sort(key=lambda x: (x.get("chunk_index") is None, x.get("chunk_index") or 0))
+
+    docs = sorted(by_doc.items(), key=lambda kv: kv[0])
+    if not docs:
+        return []
+    per_doc = max(1, min(4, max_chunks // len(docs)))
+    picked: list[list[dict[str, Any]]] = []
+    for _, items in docs:
+        n = min(per_doc, len(items))
+        if n <= 0:
+            picked.append([])
+            continue
+        # 均匀抽样：首片 + 中间 + 末片优先，片段少时自然去重
+        if n == 1:
+            idxs = [0]
+        else:
+            idxs = sorted({round(i * (len(items) - 1) / (n - 1)) for i in range(n)})
+        picked.append([items[i] for i in idxs])
+    out: list[dict[str, Any]] = []
+    round_no = 0
+    while len(out) < max_chunks:
+        added = False
+        for group in picked:
+            if round_no < len(group) and len(out) < max_chunks:
+                out.append(group[round_no])
+                added = True
+        if not added:
+            break
+        round_no += 1
+    return out
+
+
 def search(query: str, course_id: int | None = None, k: int | None = None,
-           score_threshold: float | None = None) -> list[dict[str, Any]]:
-    """按课程过滤的向量检索；返回按相似度降序的片段（含 score 与出处元数据）。"""
+           score_threshold: float | None = None,
+           doc_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """按课程 + 可选课件范围过滤的向量检索；返回按相似度降序的片段（含 score 与出处元数据）。
+
+    doc_ids 为空表示整门课程；非空时只在这些已选课件（metadata.doc_id）里检索。
+    """
     client = get_client()
     if not client.collection_exists(settings.qdrant_collection):
         return []
     vs = get_vectorstore(client)
-    flt = None
+    must: list[qm.Condition] = []
     if course_id is not None:
-        flt = qm.Filter(must=[
-            qm.FieldCondition(key="metadata.course_id", match=qm.MatchValue(value=int(course_id)))
-        ])
+        must.append(qm.FieldCondition(key="metadata.course_id", match=qm.MatchValue(value=int(course_id))))
+    ids = [str(x).strip() for x in (doc_ids or []) if str(x).strip()]
+    if ids:
+        # 同一课程内用户自己指定的课件范围：用 MatchAny 精确命中 doc_id
+        must.append(qm.FieldCondition(key="metadata.doc_id", match=qm.MatchAny(any=ids)))
+    flt = qm.Filter(must=must) if must else None
     pairs = vs.similarity_search_with_score(query, k=k or settings.rag_top_k, filter=flt)
     out: list[dict[str, Any]] = []
     for doc, score in pairs:

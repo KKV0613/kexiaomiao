@@ -146,10 +146,11 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                 ? list.stream().map(String::valueOf).collect(Collectors.joining(","))
                 : "";
 
-        // 角色分离（AI 服务）：学生只能用业务问答 /api/ai/v1/qa；
+        // 角色分离（AI 服务）：学生只能用业务问答 /api/ai/v1/qa 与推荐问题 /api/ai/v1/suggestions；
         // 写知识库（/v1/index）、底层模型与调试接口（/v1/chat、/v1/embed、/v1/score、/v1/rag/search）仅管理员/教师可调。
         // /api/ai/health 已在上方白名单放行。
         if (path.startsWith("/api/ai/") && !"/api/ai/v1/qa".equals(path)
+                && !"/api/ai/v1/suggestions".equals(path)
                 && !hasAnyRole(roles, "role_admin", "role_teacher")) {
             log.warn("越权拦截: uid={} roles={} {} {}", uid, roles, request.getMethod(), path);
             return forbidden(exchange, "无权限调用该接口");

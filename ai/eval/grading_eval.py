@@ -63,7 +63,7 @@ async def baseline_old_score(question: str, reference: str, student_answer: str,
     )
     res = await chat(
         [{"role": "system", "content": "你只输出合法 JSON。"}, {"role": "user", "content": prompt}],
-        temperature=0.0, max_tokens=300,
+        temperature=0.0, max_tokens=300, scene="grading",
     )
     parsed = grading._parse_json_text(res["content"])
     score = round(grading._clamp(parsed.get("score", 0), 0, full_score))

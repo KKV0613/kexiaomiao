@@ -138,7 +138,7 @@ async def extract_key_points(question: str, reference: str, total_score: int,
         {"role": "user", "content": prompt},
     ]
     try:
-        result = await chat(messages, temperature=0.0, max_tokens=400)
+        result = await chat(messages, temperature=0.0, max_tokens=400, scene="grading")
         parsed = _parse_json_text(result["content"])
         raw_points = parsed.get("key_points")
         points: list[dict[str, Any]] = []
@@ -246,7 +246,7 @@ async def _grade_once(question: str, reference: str, student_answer: str,
         {"role": "system", "content": "你是严格按评分细则阅卷的老师，只输出合法 JSON。"},
         {"role": "user", "content": _grade_prompt(question, reference, student_answer, points, total_score)},
     ]
-    result = await chat(messages, temperature=temperature, max_tokens=800)
+    result = await chat(messages, temperature=temperature, max_tokens=800, scene="grading")
     try:
         parsed = _parse_json_text(result["content"])
     except Exception:
@@ -254,7 +254,7 @@ async def _grade_once(question: str, reference: str, student_answer: str,
         retry = await chat(messages + [
             {"role": "assistant", "content": result["content"]},
             {"role": "user", "content": "上面的输出不是合法 JSON。请重新只输出要求的 JSON 对象，不要任何解释或 markdown。"},
-        ], temperature=0.0, max_tokens=800)
+        ], temperature=0.0, max_tokens=800, scene="grading")
         parsed = _parse_json_text(retry["content"])
         result = retry
     norm = _normalize_grade(parsed, points, total_score)

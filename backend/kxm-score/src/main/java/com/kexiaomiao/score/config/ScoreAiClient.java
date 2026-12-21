@@ -60,6 +60,23 @@ public class ScoreAiClient {
         }
     }
 
+    /** A4 学情诊断：调 /v1/diagnosis，把后端算好的成绩事实交给模型解释（内部服务，不对学生直出） */
+    public JsonNode diagnose(Map<String, Object> body) {
+        try {
+            String resp = rest.post()
+                    .uri(baseUrl() + "/v1/diagnosis")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+            return om.readTree(resp);
+        } catch (ResourceAccessException e) {
+            throw new AiCallException("AI 服务不可达（" + baseUrl() + "）：" + e.getMessage());
+        } catch (Exception e) {
+            throw new AiCallException("调用 AI 学情诊断接口失败：" + e.getMessage());
+        }
+    }
+
     public static class AiCallException extends RuntimeException {
         public AiCallException(String msg) {
             super(msg);

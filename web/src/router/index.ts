@@ -50,6 +50,13 @@ const router = createRouter({
           meta: { title: '课程详情', public: true }
         },
         {
+          // A4：问小喵 RAG 问答（课程内课件检索 + 引用出处）
+          path: 'qa',
+          name: 'qa',
+          component: () => import('@/views/CourseQa.vue'),
+          meta: { title: '问小喵', roles: [TEACHER, STUDENT] }
+        },
+        {
           // A2/F8：班级（教师建班出码 / 学生凭码入班）
           path: 'classes',
           name: 'classes',

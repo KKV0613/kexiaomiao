@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
@@ -66,6 +66,26 @@ class QARequest(BaseModel):
     # 必填：不传课程号就会在全库检索，可能把别的课程的课件答出来（跨课程串答），所以不允许缺省
     course_id: int
     history: list[Message] = Field(default_factory=list)
+    # 可选：学生自己勾选的课件范围（Qdrant metadata.doc_id）；为空表示整门课程全部课件
+    doc_ids: list[str] = Field(default_factory=list)
+    # true 时返回 SSE 流（meta → delta → done）；默认 false 保持原 JSON 响应兼容旧调用方
+    stream: bool = False
+
+
+class SuggestionRequest(BaseModel):
+    """欢迎页推荐问题：根据所选参考课件的片段内容生成，doc_ids 为空表示整门课程。"""
+    course_id: int = Field(gt=0)
+    doc_ids: list[str] = Field(default_factory=list)
+    count: int = Field(default=3, ge=1, le=5)
+
+
+class DiagnosisRequest(BaseModel):
+    """A4 学情诊断 / 错题追问：facts 由 Java 成绩服务按本人已发布考试计算好后传入，AI 只做解释。"""
+    course_id: int = Field(gt=0)
+    facts: dict[str, Any]
+    question: str = ""
+    history: list[Message] = Field(default_factory=list)
+    doc_ids: list[str] = Field(default_factory=list)
 
 
 class ScoreRequest(BaseModel):
@@ -101,6 +121,8 @@ def _parse_score_json(raw: str) -> dict[str, Any]:
 @app.get("/health")
 def health() -> dict[str, Any]:
     profile = active_profile()
+    qa_profile = active_profile("qa")
+    grading_profile = active_profile("grading")
     kb_points = None
     try:
         kb_points = store.count_points()
@@ -113,6 +135,11 @@ def health() -> dict[str, Any]:
         "provider": profile["provider"],
         "model": profile["model"],
         "base_url": profile["base_url"],
+        "profiles": {
+            "qa": {"provider": qa_profile["provider"], "model": qa_profile["model"], "base_url": qa_profile["base_url"]},
+            "grading": {"provider": grading_profile["provider"], "model": grading_profile["model"], "base_url": grading_profile["base_url"]},
+        },
+        "fallbacks": {"cloud_to_local": settings.llm_fallback_local, "qa_to_cloud": settings.qa_fallback_cloud},
         "qdrant": settings.qdrant_url,
         "collection": settings.qdrant_collection,
         "kb_points": kb_points,
@@ -159,14 +186,45 @@ async def v1_chat(req: ChatRequest) -> dict[str, Any]:
     return {"code": 200, "msg": "ok", "data": result}
 
 
+def _sse(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def _qa_sse(req: QARequest):
+    try:
+        async for ev in qa.answer_stream(
+            req.question.strip(), course_id=req.course_id,
+            history=[m.model_dump() for m in req.history],
+            doc_ids=req.doc_ids,
+        ):
+            yield _sse(ev)
+    except asyncio.CancelledError:
+        # 前端点“停止生成”/断开连接：直接结束流，不再继续写
+        raise
+    except LLMError as e:
+        yield _sse({"type": "error", "message": str(e)})
+    except Exception as e:  # 向量库不可达等
+        yield _sse({"type": "error", "message": f"检索失败：{e}"})
+
+
 @app.post("/v1/qa")
-async def v1_qa(req: QARequest) -> dict[str, Any]:
-    """「问小喵」RAG 问答：检索本课程课件 → 阈值拒答 → 带 [n] 引用 → 引用一致性校验。"""
+async def v1_qa(req: QARequest) -> Any:
+    """「问小喵」RAG 问答：检索本课程课件 → 阈值拒答 → 带 [n] 引用 → 引用一致性校验。
+
+    `stream=true` 时返回 text/event-stream（meta/delta/done/error），否则保持原 JSON 响应。
+    """
     if not (req.question or "").strip():
         return {"code": 400, "msg": "question 不能为空", "data": None}
+    if req.stream:
+        return StreamingResponse(
+            _qa_sse(req),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     try:
         data = await qa.answer(req.question.strip(), course_id=req.course_id,
-                               history=[m.model_dump() for m in req.history])
+                               history=[m.model_dump() for m in req.history],
+                               doc_ids=req.doc_ids)
     except LLMError as e:
         return {"code": 500, "msg": str(e), "data": None}
     except Exception as e:  # 向量库不可达等
@@ -174,10 +232,42 @@ async def v1_qa(req: QARequest) -> dict[str, Any]:
     return {"code": 200, "msg": "ok", "data": data}
 
 
+@app.post("/v1/suggestions")
+async def v1_suggestions(req: SuggestionRequest) -> dict[str, Any]:
+    """根据所选参考课件的真实片段生成欢迎页推荐问题（学生/教师均可经网关调用）。"""
+    try:
+        data = await qa.generate_suggestions(req.course_id, req.doc_ids, req.count)
+    except LLMError as e:
+        return {"code": 500, "msg": str(e), "data": None}
+    except Exception as e:
+        logger.exception("v1_suggestions 推荐问题生成异常: %s", e)
+        return {"code": 500, "msg": f"生成推荐问题失败：{type(e).__name__}: {str(e)[:160]}", "data": None}
+    return {"code": 200, "msg": "ok", "data": data}
+
+
+@app.post("/v1/diagnosis")
+async def v1_diagnosis(req: DiagnosisRequest) -> dict[str, Any]:
+    """A4 学情诊断（内部接口，由 kxm-score 调用，不走网关）：后端给事实，AI 做解释 + 课件依据。"""
+    if not req.facts:
+        return {"code": 400, "msg": "facts 不能为空", "data": None}
+    try:
+        data = await qa.diagnose(
+            req.facts, req.course_id, req.question.strip(),
+            history=[m.model_dump() for m in req.history],
+            doc_ids=req.doc_ids,
+        )
+    except LLMError as e:
+        return {"code": 500, "msg": str(e), "data": None}
+    except Exception as e:
+        logger.exception("v1_diagnosis 学情诊断异常: %s", e)
+        return {"code": 500, "msg": f"诊断失败：{type(e).__name__}: {str(e)[:160]}", "data": None}
+    return {"code": 200, "msg": "ok", "data": data}
+
+
 @app.post("/v1/score")
 async def v1_score(req: ScoreRequest) -> dict[str, Any]:
     """主观题可靠评分：无效答案拦截 + 踩点给分（证据引用）+ 结构化 JSON + 置信度/双评。"""
-    profile = active_profile()
+    profile = active_profile("grading")
     provider = str(profile.get("provider", ""))
     if provider == "mock":
         return {"code": 500, "msg": "AI 服务处于 mock 模式，未接入真实模型，无法评分", "data": None}
@@ -243,6 +333,7 @@ class SearchRequest(BaseModel):
     query: str
     course_id: int | None = None
     k: int = Field(default=5, ge=1, le=50)   # 越界（0 / 负数 / 过大）直接 422，别再传给 Qdrant 报原始错误
+    doc_ids: list[str] = Field(default_factory=list)
 
 
 @app.post("/v1/rag/search")
@@ -251,10 +342,14 @@ async def v1_rag_search(req: SearchRequest) -> dict[str, Any]:
     if not (req.query or "").strip():
         return {"code": 400, "msg": "query 不能为空", "data": None}
     try:
-        hits = await asyncio.to_thread(store.search, req.query, req.course_id, req.k)
+        if req.doc_ids:
+            hits = await asyncio.to_thread(store.search, req.query, req.course_id, req.k, doc_ids=req.doc_ids)
+        else:
+            hits = await asyncio.to_thread(store.search, req.query, req.course_id, req.k)
     except Exception as e:
         return {"code": 500, "msg": f"检索失败：{e}", "data": None}
-    return {"code": 200, "msg": "ok", "data": {"query": req.query, "course_id": req.course_id, "hits": hits}}
+    return {"code": 200, "msg": "ok", "data": {"query": req.query, "course_id": req.course_id,
+                                               "doc_ids": req.doc_ids, "hits": hits}}
 
 
 @app.delete("/v1/index/{doc_id}")

@@ -31,7 +31,7 @@ public class AiKbClient {
         this.om = om;
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
         f.setConnectTimeout(3000);
-        f.setReadTimeout(300_000);   // 解析 + 本机 2560 维 embedding，大课件要给足
+        f.setReadTimeout(600_000);   // 解析 + 本机 2560 维 embedding（分批），大课件要给足
         this.rest = RestClient.builder().requestFactory(f).build();
     }
 

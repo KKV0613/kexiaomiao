@@ -11,6 +11,8 @@ public class RecordDetailVO {
 
     private Long recordId;
     private Long examId;
+    /** A4 学情：所属课程 id */
+    private Long courseId;
     private String examName;
     private Integer score;
     private Integer totalScore;

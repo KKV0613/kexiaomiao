@@ -93,6 +93,17 @@ export const useUserStore = defineStore('user', {
       this.loaded = false
       localStorage.removeItem('kxm_token')
       localStorage.removeItem('kxm_roles')
+      // A4：退出登录时清空本机「问小喵」会话，避免下一位使用者看到上一位的提问记录
+      try {
+        const keys: string[] = []
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i)
+          if (key && key.startsWith('kxm_qa_sessions_v1_u')) keys.push(key)
+        }
+        keys.forEach((key) => localStorage.removeItem(key))
+      } catch {
+        /* 本地存储不可用时忽略 */
+      }
     }
   }
 })

@@ -66,6 +66,28 @@ public class AnswerController {
         return Result.ok(answerService.recordDetail(recordId));
     }
 
+    /**
+     * A4 学习诊断事实（仅学生）：只看本人、当前课程、已发布考试。
+     * recordId 为空时默认取最近一次已发布考试；传了则诊断指定答卷。
+     * withAi=false 时只返回成绩事实与薄弱题（打开学情页首屏用，不调用模型）；默认 true 保持旧口径。
+     */
+    @GetMapping("/diagnosis")
+    @RequireRoles({"role_student"})
+    public Result<DiagnosisVO> diagnosis(@RequestParam Long courseId,
+                                         @RequestParam(required = false) Long recordId,
+                                         @RequestParam(defaultValue = "true") boolean withAi) {
+        return Result.ok(answerService.diagnosis(courseId, recordId, withAi));
+    }
+
+    /**
+     * A4 错题追问 / 整体分析（仅学生）：针对指定已发布考试的第 N 题或整体回答。
+     */
+    @PostMapping("/diagnosis/ask")
+    @RequireRoles({"role_student"})
+    public Result<DiagnosisAskVO> askDiagnosis(@RequestBody DiagnosisAskRequest request) {
+        return Result.ok(answerService.askDiagnosis(request));
+    }
+
     @GetMapping("/stats")
     @RequireRoles({"role_teacher", "role_student"})
     public Result<Map<String, Object>> stats() {
@@ -77,8 +99,9 @@ public class AnswerController {
     @RequireRoles({"role_teacher"})
     public Result<PageResult<RecordVO>> allRecords(@RequestParam(defaultValue = "1") long pageNum,
                                                    @RequestParam(defaultValue = "10") long pageSize,
-                                                   @RequestParam(required = false) Long examId) {
-        return Result.ok(answerService.pageAllRecords(pageNum, pageSize, examId));
+                                                   @RequestParam(required = false) Long examId,
+                                                   @RequestParam(required = false) Long classId) {
+        return Result.ok(answerService.pageAllRecords(pageNum, pageSize, examId, classId));
     }
 
     /** R5-3 成绩发布台（教师/管理员）：按试卷×班级列出已交卷数、待复核数、发布状态 */

@@ -11,6 +11,8 @@ public class ExamInnerDTO {
 
     private Long id;
     private String examinationName;
+    /** A4 学情：所属课程 id（与 kxm-exam 的 ExamInnerDTO 字段名对齐） */
+    private Long courseId;
     private Integer type;
     private Integer status;
     private Integer totalScore;

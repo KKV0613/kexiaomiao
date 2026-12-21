@@ -82,6 +82,8 @@ export function fetchCourses(params: {
   courseName?: string
   courseStatus?: number
   mine?: boolean
+  /** true 时只返回当前用户已加入（exam_course_member）的课程；学生端问小喵用 */
+  joined?: boolean
 }) {
   return request.get<never, { data: { code: number; data: { total: number; list: any[] } } }>(
     '/course/page',
@@ -249,7 +251,7 @@ export function fetchRecord(recordId: number | string) {
 }
 
 /** 成绩管理（教师/管理员）：全部交卷记录 */
-export function fetchAllRecords(params: { pageNum: number; pageSize: number; examId?: number }) {
+export function fetchAllRecords(params: { pageNum: number; pageSize: number; examId?: number; classId?: number }) {
   return request.get<never, { data: { code: number; data: { total: number; list: any[] } } }>(
     '/exam/answer/records',
     { params }
@@ -375,7 +377,12 @@ export function fetchMaterials(params: {
   )
 }
 
-export function uploadMaterial(courseId: number | string, file: File, chapterId?: number) {
+export function uploadMaterial(
+  courseId: number | string,
+  file: File,
+  chapterId?: number,
+  onProgress?: (percent: number) => void
+) {
   const fd = new FormData()
   fd.append('courseId', String(courseId))
   if (chapterId) fd.append('chapterId', String(chapterId))
@@ -383,17 +390,35 @@ export function uploadMaterial(courseId: number | string, file: File, chapterId?
   return request.post<never, { data: { code: number; data: MaterialVO } }>(
     '/course/material/upload',
     fd,
-    { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+      onUploadProgress: (e) => {
+        if (!onProgress) return
+        if (e.total) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)))
+      }
+    }
   )
 }
 
-export function replaceMaterial(id: number, file: File) {
+export function replaceMaterial(
+  id: number,
+  file: File,
+  onProgress?: (percent: number) => void
+) {
   const fd = new FormData()
   fd.append('file', file)
   return request.put<never, { data: { code: number; data: MaterialVO } }>(
     `/course/material/${id}/file`,
     fd,
-    { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+      onUploadProgress: (e) => {
+        if (!onProgress) return
+        if (e.total) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)))
+      }
+    }
   )
 }
 
@@ -817,4 +842,263 @@ export function saveTermConfig(data: { term: string; startDate: string; remark?:
 
 export function deleteTermConfig(id: number | string) {
   return request.delete<never, { data: { code: number } }>(`/course/term-config/${id}`)
+}
+
+// ==================== A4：问小喵 RAG 问答 ====================
+
+export interface QaCitation {
+  index: number
+  chunk_id?: string
+  doc_id?: string
+  title?: string
+  chunk_index?: number
+  score?: number
+  text: string
+}
+
+export interface QaRetrieval {
+  hits?: number
+  top_score?: number
+  threshold?: number
+  course_id?: number
+  query?: string
+  rewritten_query?: string | null
+  refused?: boolean
+}
+
+export interface QaAnswer {
+  answer: string
+  citations: QaCitation[]
+  retrieval?: QaRetrieval
+  retrieval_ready?: boolean
+  provider?: string | null
+  model?: string | null
+  degraded?: boolean
+  /** 发生降级时实际兜底的模型：local=云端失败→本机，cloud=本机失败→云端 */
+  fallback_to?: string | null
+}
+
+export interface QaHistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+/** 课程内 RAG 问答：云端模型冷启动/限流时可能耗时 30s+，单独放宽超时；docIds 为空表示整门课程 */
+export function askCourseQa(
+  courseId: number,
+  question: string,
+  history: QaHistoryMessage[],
+  docIds: string[] = []
+) {
+  return request.post<never, { data: { code: number; data: QaAnswer } }>(
+    '/ai/v1/qa',
+    { question, course_id: courseId, history, ...(docIds.length ? { doc_ids: docIds } : {}) },
+    { timeout: 120000 }
+  )
+}
+
+export interface QaSuggestionResult {
+  questions: string[]
+  cached?: boolean
+  sources?: string[]
+  chunks?: number
+  provider?: string | null
+  model?: string | null
+  degraded?: boolean
+  fallback_to?: string | null
+}
+
+/** 欢迎页推荐问题：按所选参考课件内容生成；失败/超时由页面回退到内置推荐，不阻塞提问 */
+export function fetchQaSuggestion(courseId: number, docIds: string[] = []) {
+  return request.post<never, { data: { code: number; data: QaSuggestionResult } }>(
+    '/ai/v1/suggestions',
+    { course_id: courseId, ...(docIds.length ? { doc_ids: docIds } : {}), count: 3 },
+    { timeout: 90000 }
+  )
+}
+
+export interface QaStreamHandlers {
+  onMeta?: (data: { retrieval?: QaRetrieval; retrieval_ready?: boolean }) => void
+  onDelta?: (text: string) => void
+  onDone?: (data: QaAnswer) => void
+}
+
+/** 问小喵流式问答：走 fetch 读取 SSE（meta → delta → done/error），支持 AbortSignal 停止生成。 */
+export async function askCourseQaStream(
+  courseId: number,
+  question: string,
+  history: QaHistoryMessage[],
+  handlers: QaStreamHandlers,
+  signal?: AbortSignal,
+  docIds: string[] = []
+): Promise<void> {
+  const token = localStorage.getItem('kxm_token')
+  const res = await fetch('/api/ai/v1/qa', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({
+      question,
+      course_id: courseId,
+      history,
+      stream: true,
+      ...(docIds.length ? { doc_ids: docIds } : {})
+    }),
+    signal
+  })
+
+  if (!res.ok) {
+    let msg = ''
+    try {
+      const body = await res.json()
+      msg = body?.msg || body?.message || ''
+    } catch {
+      /* 非 JSON 错误体 */
+    }
+    throw new Error(msg || `请求失败（${res.status}）`)
+  }
+  const reader = res.body?.getReader()
+  if (!reader) throw new Error('当前浏览器不支持流式回答')
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let finished = false
+
+  const dispatch = (block: string) => {
+    for (const line of block.split('\n')) {
+      if (!line.startsWith('data:')) continue
+      const raw = line.slice(5).trim()
+      if (!raw) continue
+      let ev: any
+      try {
+        ev = JSON.parse(raw)
+      } catch {
+        continue
+      }
+      if (ev.type === 'meta') {
+        handlers.onMeta?.(ev)
+      } else if (ev.type === 'delta') {
+        if (ev.content) handlers.onDelta?.(String(ev.content))
+      } else if (ev.type === 'done') {
+        finished = true
+        handlers.onDone?.(ev as QaAnswer)
+      } else if (ev.type === 'error') {
+        throw new Error(ev.message || '生成回答失败')
+      }
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let idx: number
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      dispatch(block)
+    }
+  }
+  buffer += decoder.decode()
+  if (buffer.trim()) dispatch(buffer)
+  if (!finished) throw new Error('回答没有完整返回，请重试')
+}
+
+// ==================== A4：学习诊断（问小喵 · 我的学情） ====================
+
+export interface DiagnosisWeakQuestion {
+  questionNo: number
+  subjectId?: number
+  type?: number
+  typeName?: string
+  subjectName?: string
+  studentAnswer?: string
+  rightAnswer?: string
+  score?: number
+  fullScore?: number
+  scoreRate?: number
+  lostScore?: number
+  teacherComment?: string | null
+}
+
+export interface DiagnosisCourseCitation {
+  index: number
+  title?: string
+  chunkIndex?: number
+  score?: number
+  text: string
+}
+
+export interface DiagnosisExam {
+  recordId: number
+  examId?: number
+  examName?: string
+  score?: number
+  totalScore?: number
+  submittedAt?: string
+}
+
+export interface LearningDiagnosis {
+  hasData: boolean
+  message?: string
+  courseId?: number
+  recordId?: number
+  examId?: number
+  examName?: string
+  score?: number
+  totalScore?: number
+  scoreRate?: number
+  correctNumber?: number
+  inCorrectNumber?: number
+  submittedAt?: string
+  availableExams?: DiagnosisExam[]
+  weakTop3?: DiagnosisWeakQuestion[]
+  aiAvailable?: boolean
+  aiMessage?: string
+  aiSummary?: string
+  courseCitations?: DiagnosisCourseCitation[]
+  provider?: string | null
+  model?: string | null
+  degraded?: boolean
+  fallbackTo?: string | null
+}
+
+/** 学习诊断事实：只读当前登录学生本人在该课程已发布考试，后端算事实、模型做解释。
+ *  withAi=false 时只返回成绩事实与薄弱题，不调用模型（学情页首屏用）；recordId 为空默认最近一次。 */
+export function fetchLearningDiagnosis(courseId: number, withAi = true, recordId?: number | null) {
+  return request.get<never, { data: { code: number; data: LearningDiagnosis } }>(
+    '/exam/answer/diagnosis',
+    {
+      params: { courseId, withAi, ...(recordId != null ? { recordId } : {}) },
+      timeout: 120000
+    }
+  )
+}
+
+export interface DiagnosisAskPayload {
+  courseId: number
+  recordId?: number | null
+  questionNo?: number
+  question: string
+  history: QaHistoryMessage[]
+  docIds?: string[]
+}
+
+export interface DiagnosisAskAnswer {
+  answer: string
+  courseCitations: DiagnosisCourseCitation[]
+  provider?: string | null
+  model?: string | null
+  degraded?: boolean
+  fallbackTo?: string | null
+}
+
+/** 学情追问 / 整体分析：由后端带成绩事实与课件依据生成回答 */
+export function askLearningDiagnosis(payload: DiagnosisAskPayload) {
+  return request.post<never, { data: { code: number; data: DiagnosisAskAnswer } }>(
+    '/exam/answer/diagnosis/ask',
+    payload,
+    { timeout: 120000 }
+  )
 }

@@ -86,7 +86,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { DataBoard, Notebook, Collection, Document, Medal, Upload, User, Bell, School, Calendar, Reading } from '@element-plus/icons-vue'
+import { DataBoard, Notebook, Collection, Document, Medal, Upload, User, Bell, School, Calendar, Reading, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { fetchUnreadCount, fetchPapers, fetchMyRecords, changePassword } from '@/api'
 import { useUserStore } from '@/stores/user'
@@ -110,6 +110,7 @@ const ALL_NAV: NavItem[] = [
   { path: '/timetable', title: '我的课表', icon: Calendar, roles: ['role_student'] },
   { path: '/teaching', title: '我的授课', icon: Reading, roles: ['role_teacher'] },
   { path: '/courses', title: '课程广场', icon: Notebook },
+  { path: '/qa', title: '问小喵', icon: ChatDotRound, roles: ['role_teacher', 'role_student'] },
   { path: '/classes', title: '班级', icon: User, roles: ['role_admin', 'role_teacher', 'role_student'] },
   { path: '/subjects', title: '题库管理', icon: Collection, roles: ['role_admin', 'role_teacher'] },
   { path: '/kb-tasks', title: '知识库任务', icon: Upload, roles: ['role_admin', 'role_teacher'] },
@@ -311,8 +312,8 @@ const identityText = computed(() => {
 const roleHint = computed(() => {
   if (!userStore.isLoggedIn) return '未登录：可浏览课程广场与课程简介，加入课程、测验与提问需先登录'
   if (userStore.isAdmin) return '平台运营：用户 / 课程 / 题库 / 知识库'
-  if (userStore.isTeacher) return '课程建设 · 题库维护 · 组卷发布 · 全班成绩'
-  if (userStore.isStudent) return '在线考试 · 我的成绩与复盘'
+  if (userStore.isTeacher) return '课程建设 · 题库维护 · 组卷发布 · 问小喵答疑'
+  if (userStore.isStudent) return '问小喵答疑 · 在线考试 · 我的成绩与复盘'
   return '请联系管理员分配角色'
 })
 

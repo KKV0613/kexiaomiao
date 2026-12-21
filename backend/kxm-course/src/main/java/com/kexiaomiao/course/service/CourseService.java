@@ -11,9 +11,11 @@ import com.kexiaomiao.common.web.PageResult;
 import com.kexiaomiao.course.dto.ChapterSaveRequest;
 import com.kexiaomiao.course.entity.Course;
 import com.kexiaomiao.course.entity.CourseChapter;
+import com.kexiaomiao.course.entity.CourseMember;
 import com.kexiaomiao.course.entity.CourseTeaching;
 import com.kexiaomiao.course.mapper.CourseChapterMapper;
 import com.kexiaomiao.course.mapper.CourseMapper;
+import com.kexiaomiao.course.mapper.CourseMemberMapper;
 import com.kexiaomiao.course.mapper.CourseTeachingMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 课程建设（F8 / A1）。
@@ -41,12 +44,22 @@ public class CourseService {
 
     private final CourseMapper courseMapper;
     private final CourseTeachingMapper teachingMapper;
+    private final CourseMemberMapper courseMemberMapper;
     private final CourseChapterMapper chapterMapper;
     private final KxmCommonProperties commonProperties;
 
     // ---------------- 读 ----------------
 
     public PageResult<Course> page(long pageNum, long pageSize, String keyword, Integer courseStatus, Boolean mine) {
+        return page(pageNum, pageSize, keyword, courseStatus, mine, null);
+    }
+
+    /**
+     * @param joined true 时只返回当前用户已加入（exam_course_member）的课程；
+     *               学生端问小喵用它过滤课程，避免把未加入课程也放进下拉后再 403 报错。
+     */
+    public PageResult<Course> page(long pageNum, long pageSize, String keyword, Integer courseStatus,
+                                   Boolean mine, Boolean joined) {
         // 分页参数归一：页码 < 1 归 1；每页 < 1 用默认 10；每页超过 Nacos 下发的 page-size-max 则封顶
         long current = Math.max(1, pageNum);
         long max = Math.max(1, commonProperties.getPageSizeMax());
@@ -61,6 +74,24 @@ public class CourseService {
         if (courseStatus != null) {
             wrapper.eq(Course::getCourseStatus, courseStatus);
         }
+        if (Boolean.TRUE.equals(joined)) {
+            if (user == null) {
+                return PageResult.of(0, List.of(), current, size);
+            }
+            if (!hasRole(user, "role_admin")) {
+                List<Long> joinedIds = courseMemberMapper.selectList(new LambdaQueryWrapper<CourseMember>()
+                                .eq(CourseMember::getUserId, user.getUserId()))
+                        .stream()
+                        .map(CourseMember::getCourseId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                if (joinedIds.isEmpty()) {
+                    return PageResult.of(0, List.of(), current, size);
+                }
+                wrapper.in(Course::getId, joinedIds);
+            }
+        }
         if (Boolean.TRUE.equals(mine)) {
             if (user == null) {
                 // 未登录没有"我的课程"，返回空集
@@ -70,14 +101,14 @@ public class CourseService {
             wrapper.and(w -> w.eq(Course::getOwnerId, user.getUserId())
                     .or(o -> o.isNull(Course::getOwnerId).eq(Course::getCreator, user.getUsername()))
                     .or(!taughtMine.isEmpty(), x -> x.in(Course::getId, taughtMine)));
-        } else if (user == null) {
-            wrapper.eq(Course::getCourseStatus, 0);
-        } else if (hasRole(user, "role_teacher") && !hasRole(user, "role_admin")) {
+        } else if (user != null && hasRole(user, "role_teacher") && !hasRole(user, "role_admin")) {
             // R2：教师只能看到「自己的课程」= 自己建的 + 有授课任务的
             List<Long> taught = taughtCourseIds(user.getUserId());
             wrapper.and(w -> w.eq(Course::getOwnerId, user.getUserId())
                     .or(o -> o.isNull(Course::getOwnerId).eq(Course::getCreator, user.getUsername()))
                     .or(!taught.isEmpty(), x -> x.in(Course::getId, taught)));
+        } else if (user == null) {
+            wrapper.eq(Course::getCourseStatus, 0);
         }
         wrapper.orderByDesc(Course::getCreateTime).orderByDesc(Course::getId);
         Page<Course> result = courseMapper.selectPage(page, wrapper);

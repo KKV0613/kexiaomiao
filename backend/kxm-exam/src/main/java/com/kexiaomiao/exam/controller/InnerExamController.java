@@ -101,6 +101,7 @@ public class InnerExamController {
         ExamInnerDTO dto = new ExamInnerDTO();
         dto.setId(exam.getId());
         dto.setExaminationName(exam.getExaminationName());
+        dto.setCourseId(exam.getCourseId());
         dto.setType(exam.getType());
         dto.setStatus(exam.getStatus());
         dto.setTotalScore(exam.getTotalScore());

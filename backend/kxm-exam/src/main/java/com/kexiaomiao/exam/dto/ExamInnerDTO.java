@@ -17,6 +17,8 @@ public class ExamInnerDTO {
 
     private Long id;
     private String examinationName;
+    /** A4 学情：所属课程 id（成绩服务按课程筛选最近一次已发布考试） */
+    private Long courseId;
     /** 0 考试 / 1 练习 */
     private Integer type;
     /** 0 草稿 / 1 已发布 */

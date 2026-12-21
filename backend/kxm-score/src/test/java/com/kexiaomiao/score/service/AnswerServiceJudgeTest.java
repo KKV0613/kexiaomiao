@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AnswerServiceJudgeTest {
 
     // isCorrect 不访问任何 mapper/gateway，可以传 null 依赖直接测纯逻辑（R5-2/R5-3 新增依赖同样传 null）
-    private final AnswerService service = new AnswerService(null, null, null, null, null, null, null, null, null);
+    private final AnswerService service = new AnswerService(null, null, null, null, null, null, null, null, null, null);
 
     @Test
     @DisplayName("单选：大小写/首尾空格/选项顺序不影响判分；错选不得分")

@@ -30,8 +30,9 @@ public class CourseController {
                                            @RequestParam(defaultValue = "10") long pageSize,
                                            @RequestParam(required = false) String courseName,
                                            @RequestParam(required = false) Integer courseStatus,
-                                           @RequestParam(required = false) Boolean mine) {
-        return Result.ok(courseService.page(pageNum, pageSize, courseName, courseStatus, mine));
+                                           @RequestParam(required = false) Boolean mine,
+                                           @RequestParam(required = false) Boolean joined) {
+        return Result.ok(courseService.page(pageNum, pageSize, courseName, courseStatus, mine, joined));
     }
 
     /** 课程分类目录（公开） */

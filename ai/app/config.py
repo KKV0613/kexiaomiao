@@ -18,8 +18,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "kexiaomiao-ai"
-    # cloud | local | mock
+    # cloud | local | mock（默认/未指定场景时使用）
     llm_provider: str = "mock"
+
+    # 分场景模型（2026-12-20 拍板）：空 = 跟随 llm_provider
+    # 问小喵优先本机 LM Studio（快、课件不外发）；主观题评分保留云端 GLM（JSON/踩点更稳）
+    qa_llm_provider: str = ""
+    grading_llm_provider: str = ""
+    # 问小喵本地失败时是否自动切云端兜底（前端会提示“已切换云端模型”）
+    qa_fallback_cloud: bool = False
 
     # 云端（OpenAI 兼容协议）
     llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
@@ -38,6 +45,10 @@ class Settings(BaseSettings):
     # 本机模型走 CPU，首次加载 + 生成耗时长，给足超时（云端仍用 request_timeout=60）
     # 实测 qwen3:4b 走 reasoning_effort=none 生成 1024 token 约 110~150s，留余量到 240s
     local_timeout: int = 240
+    # 问小喵本地 QA 保护：可用物理内存低于阈值时跳过本地直接走云端（<=0 关闭检查）；
+    # 本地问答单次超时单独收紧到 60s，避免本地卡住要等 240s 才兜底
+    qa_local_min_free_mb: int = 10240
+    qa_local_timeout: int = 60
 
     # ---- R5-4 · AI 评分可靠性 ----
     # 云端评分做二次复评（分差 >= max(1, 满分20%) 标 low confidence 交教师重点复核）
