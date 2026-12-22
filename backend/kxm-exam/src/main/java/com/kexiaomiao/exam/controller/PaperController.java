@@ -64,6 +64,13 @@ public class PaperController {
         return Result.ok(paperService.publish(id, request));
     }
 
+    /** 老师提前收卷：把整张试卷的截止时间设为当前时间，之后不能再开考/作答，进入缺考结算与发布成绩流程 */
+    @PostMapping("/{id}/close")
+    @RequireRoles({"role_teacher"})
+    public Result<Map<String, Object>> closeEarly(@PathVariable Long id) {
+        return Result.ok(paperService.closeEarly(id));
+    }
+
     @PostMapping("/{id}/recall")
     @RequireRoles({"role_teacher"})
     public Result<Map<String, Object>> recall(@PathVariable Long id, @Valid @RequestBody RecallRequest request) {

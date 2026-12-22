@@ -202,6 +202,90 @@ public class PaperService {
         return out;
     }
 
+    /**
+     * 老师提前收卷：把整张试卷的截止时间设为当前时间。
+     * 考试时间是整张试卷（全部班级）共享的，因此一次操作影响该卷所有班级；
+     * 已到截止时间的幂等返回；操作后未交卷的本班成员会在成绩发布台计为缺考。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> closeEarly(Long examId) {
+        LoginUser user = UserContext.require();
+        ExamExamination exam = examMapper.selectById(examId);
+        if (exam == null) {
+            throw BizException.of("试卷不存在");
+        }
+        requireExamManage(exam, user);
+        if (exam.getStatus() == null || exam.getStatus() < 1) {
+            throw BizException.of("试卷尚未发布，不需要结束考试");
+        }
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (exam.getEndTime() != null && !now.isBefore(exam.getEndTime())) {
+            out.put("examId", examId);
+            out.put("endTime", exam.getEndTime());
+            out.put("alreadyClosed", true);
+            return out;
+        }
+        if (exam.getStartTime() != null && exam.getStartTime().isAfter(now)) {
+            exam.setStartTime(now);
+        }
+        exam.setEndTime(now);
+        exam.setOperator(user.getUsername());
+        exam.setUpdateTime(now);
+        examMapper.updateById(exam);
+        out.put("examId", examId);
+        out.put("endTime", now);
+        out.put("alreadyClosed", false);
+        return out;
+    }
+
+    /**
+     * 学生端释放后的考试绑定：该生所在班级已发布成绩的 试卷×班级（供成绩服务合成「缺考」记录）。
+     * 只返回该生所在班级的绑定，避免泄露其他班级信息。
+     */
+    public List<ScoreConsoleBindingVO> studentReleasedBindings(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        List<ExamPaperClass> binds = paperClassMapper.selectList(new LambdaQueryWrapper<ExamPaperClass>()
+                .eq(ExamPaperClass::getScoreReleased, 1)
+                .orderByAsc(ExamPaperClass::getId));
+        if (binds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, ExamExamination> exams = new HashMap<>();
+        for (ExamExamination e : examMapper.selectBatchIds(
+                binds.stream().map(ExamPaperClass::getExaminationId).distinct().toList())) {
+            exams.put(e.getId(), e);
+        }
+        List<ScoreConsoleBindingVO> out = new ArrayList<>();
+        for (ExamPaperClass pc : binds) {
+            ExamExamination exam = exams.get(pc.getExaminationId());
+            if (exam == null || exam.getStatus() == null || exam.getStatus() < 1) {
+                continue;
+            }
+            List<Long> members = safeMembers(List.of(pc.getClassId()));
+            if (!members.contains(userId)) {
+                continue;
+            }
+            ClassInnerDTO ci = safeClassGet(pc.getClassId());
+            ScoreConsoleBindingVO vo = new ScoreConsoleBindingVO();
+            vo.setBindingId(pc.getId());
+            vo.setExamId(exam.getId());
+            vo.setExamName(exam.getExaminationName());
+            vo.setCourseId(exam.getCourseId());
+            vo.setStartTime(exam.getStartTime());
+            vo.setEndTime(exam.getEndTime());
+            vo.setClassId(pc.getClassId());
+            vo.setClassName(pc.getClassName() != null ? pc.getClassName() : (ci == null ? null : ci.getClassName()));
+            vo.setScoreReleased(pc.getScoreReleased());
+            vo.setScoreReleaseTime(pc.getScoreReleaseTime());
+            vo.setMemberUserIds(members);
+            out.add(vo);
+        }
+        return out;
+    }
+
     // ------------------------------------------------------------ 卷面
 
     /** 卷面：教师/管理员带答案（只能看自己的，管理员不限）；学生端不开放预览（开考后走 startExam 取卷） */
@@ -518,6 +602,14 @@ public class PaperService {
             if (!endTime.isAfter(now)) {
                 throw BizException.of("截止时间必须晚于当前时间");
             }
+            int duration = exam.getExamDurationMinute() == null ? 0 : exam.getExamDurationMinute();
+            if (duration > 0) {
+                LocalDateTime earliest = startTime.withSecond(0).withNano(0).plusMinutes(duration);
+                if (endTime.isBefore(earliest)) {
+                    throw BizException.of("考试时长为 " + duration + " 分钟，截止时间不能早于 "
+                            + earliest.format(MSG_TIME) + "；如需提前收卷，请在试卷列表点「结束考试」");
+                }
+            }
         } else {
             if (want.isEmpty() && endTime == null) {
                 throw BizException.of("请选择要追加的班级或设置新的截止时间");
@@ -528,6 +620,15 @@ public class PaperService {
                 }
                 if (!endTime.isAfter(now)) {
                     throw BizException.of("截止时间必须晚于当前时间");
+                }
+                int duration = exam.getExamDurationMinute() == null ? 0 : exam.getExamDurationMinute();
+                if (duration > 0 && (exam.getEndTime() == null || endTime.isAfter(exam.getEndTime()))) {
+                    LocalDateTime baseStart = exam.getStartTime() != null ? exam.getStartTime() : now;
+                    LocalDateTime earliest = baseStart.withSecond(0).withNano(0).plusMinutes(duration);
+                    if (endTime.isBefore(earliest)) {
+                        throw BizException.of("考试时长为 " + duration + " 分钟，截止时间不能早于 "
+                                + earliest.format(MSG_TIME) + "；如需提前收卷，请在试卷列表点「结束考试」");
+                    }
                 }
             }
         }

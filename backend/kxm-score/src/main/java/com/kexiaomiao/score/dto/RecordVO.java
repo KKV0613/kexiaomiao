@@ -26,4 +26,6 @@ public class RecordVO {
     private Boolean scoreReleased;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    /** 缺考标记：成绩已发布且考试已截止，但该生没有交卷（recordId 为空，无分数/无复盘） */
+    private Boolean absent;
 }

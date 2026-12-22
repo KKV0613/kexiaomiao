@@ -22,6 +22,8 @@ public class ClassAnalysisVO {
     private Integer memberCount;
     /** 已交卷人数 */
     private Integer submittedCount;
+    /** 缺考人数（已截止仍未交卷；未截止为 0，不计入平均分/及格率/优秀率/分数段） */
+    private Integer absentCount;
     /** 提交率 = 已交卷 / 班级人数 */
     private Double submitRate;
     /** 平均原始分 */

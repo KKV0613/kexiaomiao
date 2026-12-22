@@ -60,12 +60,14 @@
                   <el-tag v-else-if="g.submitted > 0" type="success" size="small" effect="plain">已批改</el-tag>
                   <el-tag v-else type="info" size="small" effect="plain">暂无答卷</el-tag>
                   <el-tag v-if="g.released === 'all'" type="success" size="small">已发布</el-tag>
-                  <el-tag v-else-if="g.released === 'some'" type="info" size="small">部分已发布</el-tag>
-                  <el-tag v-else-if="g.submitted > 0" type="info" size="small">待发布</el-tag>
+                  <el-tag v-else-if="g.releasedCount > 0" type="info" size="small">已发布 {{ g.releasedCount }}/{{ g.rows.length }} 班</el-tag>
+                  <el-tag v-else-if="g.submitted > 0 && g.ended" type="info" size="small">待发布</el-tag>
+                  <el-tag v-else-if="g.submitted > 0 && !g.ended" type="info" size="small" effect="plain">进行中</el-tag>
                 </div>
                 <div class="bind-meta">
                   <span>{{ g.rows.length }} 个班级</span>
                   <span>已交卷 <b>{{ g.submitted }}</b> / {{ g.members }}</span>
+                  <span v-if="g.absent > 0" class="bind-absent">缺考 {{ g.absent }}</span>
                   <span class="bind-class-names">{{ g.classNames }}</span>
                 </div>
               </div>
@@ -127,18 +129,24 @@
           <div class="queue-head">
             <div>
               <h3 class="queue-title">答卷与批改</h3>
-              <p class="queue-desc">点「批改」给主观题终评分；已批完的可点「查看/改分」，全部批完出现「去发布成绩」。</p>
+              <p class="queue-desc">点「批改」给主观题终评分；截止后未交卷自动记缺考，已交卷的主观题全部批完即可发布本班成绩，缺考不阻塞发布、也不计入统计。</p>
             </div>
             <div class="queue-progress">
-              <span v-if="selectedRow.submittedCount === 0" class="queue-count">暂无交卷</span>
+              <span v-if="selectedRow.submittedCount === 0" class="queue-count">{{ selectedRow.ended ? '暂无交卷 · 全部缺考' : '暂无交卷' }}</span>
               <span v-else-if="queuePendingRecords > 0" class="queue-count">
                 待批改 <b>{{ queuePendingRecords }}</b> 份 · 已批改 {{ Math.max(0, selectedRow.submittedCount - queuePendingRecords) }} 份
               </span>
               <span v-else class="queue-count done">全部 {{ selectedRow.submittedCount }} 份已批改</span>
+              <span
+                v-if="selectedRow.submittedCount > 0 && selectedRow.pendingReviewCount === 0 && selectedRow.scoreReleased !== 1 && !selectedRow.ended"
+                class="queue-hint"
+              >考试进行中，截止后才能发布</span>
               <el-button
                 v-if="selectedRow.submittedCount > 0 && selectedRow.pendingReviewCount === 0 && selectedRow.scoreReleased !== 1"
                 size="small"
                 type="success"
+                :disabled="!selectedRow.ended"
+                :title="selectedRow.ended ? '发布本班成绩' : '考试还未截止，到点自动截止或先点右上角「结束考试」收卷后才能发布'"
                 :loading="releasingKey === selectedKey"
                 @click="onRelease(selectedRow)"
               >去发布成绩</el-button>
@@ -171,7 +179,24 @@
               </div>
             </div>
           </div>
-          <el-empty v-else-if="!loading" :image="false" description="这个班还没有学生交卷，等学生提交后再来批改。" />
+          <el-empty
+            v-else-if="!loading"
+            :image="false"
+            :description="selectedRow.ended ? '这个班全部缺考：截止时没有学生交卷，暂时没有可批改的答卷。' : '这个班还没有学生交卷，等学生提交后再来批改。'"
+          />
+          <div v-if="selectedRow.ended && absentIds.length > 0" class="absent-box">
+            <div class="absent-head">
+              <h4>缺考名单（{{ absentIds.length }} 人）</h4>
+              <span>截止时未交卷，按缺考处理；不计入平均分、及格率、优秀率和分数段。</span>
+            </div>
+            <div class="absent-list">
+              <div v-for="uid in absentIds" :key="uid" class="absent-row">
+                <span class="absent-name">{{ memberNameOf(uid) }}</span>
+                <span v-if="memberIdentifierOf(uid)" class="absent-id">{{ memberIdentifierOf(uid) }}</span>
+                <el-tag type="info" size="small" effect="plain">缺考</el-tag>
+              </div>
+            </div>
+          </div>
           <el-pagination
             v-if="total > pageSize"
             style="margin-top: 14px"
@@ -229,7 +254,7 @@
               <div class="kpi">
                 <div class="kpi-num">{{ analysis.submittedCount }}<small> / {{ analysis.memberCount }}</small></div>
                 <div class="kpi-lbl">已交卷 / 班级人数</div>
-                <div class="kpi-sub">提交率 {{ analysis.submitRate }}%</div>
+                <div class="kpi-sub">提交率 {{ analysis.submitRate }}%<template v-if="(analysis.absentCount || 0) > 0"> · 缺考 {{ analysis.absentCount }} 人</template></div>
               </div>
               <div class="kpi">
                 <div class="kpi-num">{{ analysis.avgScore }}<small> / {{ analysis.totalScore }}</small></div>
@@ -250,7 +275,8 @@
 
             <div v-if="analysis.submittedCount === 0" class="ana-empty-tip">
               <CatArt variant="sleep" :size="96" class="empty-cat" />
-              <span>这个班还没有人交卷，等有学生提交后这里会生成分布图与各题得分率。</span>
+              <span v-if="(analysis.absentCount || 0) > 0">这个班全部缺考（{{ analysis.absentCount }} 人）：截止时没有学生交卷，所以暂时没有分布图与各题得分率。</span>
+              <span v-else>这个班还没有人交卷，等有学生提交后这里会生成分布图与各题得分率。</span>
             </div>
 
             <!-- 猫助教课堂提醒：按最低得分率的 1–2 题自动生成讲评提示 -->
@@ -286,7 +312,7 @@
                   </div>
                 </div>
                 <div class="chart-foot">
-                  共 {{ analysis.submittedCount }} 份已交卷答卷；不及格 = 得分率 &lt; 60%，优秀 = 得分率 ≥ 90%
+                  共 {{ analysis.submittedCount }} 份已交卷答卷<template v-if="(analysis.absentCount || 0) > 0">；缺考 {{ analysis.absentCount }} 人不计入统计</template>；不及格 = 得分率 &lt; 60%，优秀 = 得分率 ≥ 90%
                 </div>
               </div>
 
@@ -403,25 +429,32 @@
       </div>
 
       <el-table v-else :data="rows" v-loading="loading" style="width: 100%">
-        <el-table-column prop="recordId" label="答卷号" width="90" />
+        <el-table-column label="答卷号" width="90">
+          <template #default="{ row }">{{ row.absent ? '—' : row.recordId }}</template>
+        </el-table-column>
         <el-table-column prop="examName" label="试卷" min-width="220" />
         <el-table-column label="得分" width="120">
           <template #default="{ row }">
-            <b class="score">{{ row.score }}</b><span class="muted"> / {{ row.totalScore ?? '—' }}</span>
+            <span v-if="row.absent" class="absent-cell">缺考</span>
+            <template v-else><b class="score">{{ row.score }}</b><span class="muted"> / {{ row.totalScore ?? '—' }}</span></template>
           </template>
         </el-table-column>
         <el-table-column label="对/错" width="100">
-          <template #default="{ row }">{{ row.correctNumber }} / {{ row.inCorrectNumber }}</template>
+          <template #default="{ row }">{{ row.absent ? '—' : `${row.correctNumber} / ${row.inCorrectNumber}` }}</template>
         </el-table-column>
         <el-table-column label="状态" width="110">
-          <template #default>
-            <el-tag type="success" size="small">已发布</el-tag>
+          <template #default="{ row }">
+            <el-tag v-if="row.absent" type="info" size="small" effect="plain">缺考</el-tag>
+            <el-tag v-else type="success" size="small">已发布</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="endTime" label="交卷时间" width="180" />
+        <el-table-column label="交卷时间" width="180">
+          <template #default="{ row }">{{ row.absent ? '—' : row.endTime }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="120">
           <template #default="{ row }">
-            <el-button link type="primary" @click="open(row)">查看复盘</el-button>
+            <el-button v-if="row.absent" link disabled>无答卷</el-button>
+            <el-button v-else link type="primary" @click="open(row)">查看复盘</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -504,9 +537,76 @@
             </el-descriptions-item>
           </el-descriptions>
 
+          <div v-if="objectiveList.length" class="obj-section">
+            <div class="obj-section-head">
+              <span class="obj-section-title">客观题（可改分）</span>
+              <span class="obj-section-tip">系统已自动判分；如果判错，直接在每题改分并保存，总分、对错数和班级统计会同步重算。</span>
+            </div>
+            <div v-for="(a, idx) in objectiveList" :key="a.answerId" class="grade-card obj-card">
+              <div class="ahead">
+                <el-tag size="small">{{ a.typeName || '客观题' }}</el-tag>
+                <span class="idx">{{ idx + 1 }}.</span>
+                <span class="stem">{{ plain(a.subjectName) }}</span>
+                <span class="muted">满分 {{ a.fullScore }}</span>
+              </div>
+              <div class="grade-cols">
+                <div class="grade-left">
+                  <div class="aline">
+                    <span class="lbl">学生答案</span>
+                    <span class="val">{{ plain(a.answer) || '（未作答）' }}</span>
+                  </div>
+                  <div class="aline">
+                    <span class="lbl">正确答案</span>
+                    <span class="val ok-text">{{ plain(a.rightAnswer) || '—' }}</span>
+                  </div>
+                </div>
+                <aside class="grade-right" aria-label="客观题改分">
+                  <div class="grade-panel">
+                    <div class="grade-panel-head">
+                      <span class="grade-panel-title">教师改分</span>
+                      <span v-if="a.teacherScore != null" class="grade-saved">已改 {{ a.teacherScore }} 分</span>
+                      <span v-else class="grade-saved">自动判分 {{ a.score }} 分</span>
+                    </div>
+                    <div class="grade-row">
+                      <span class="grade-label">最终分</span>
+                      <el-input-number
+                        v-model="gradeForm[a.answerId].score"
+                        :min="0"
+                        :max="a.fullScore"
+                        :step="1"
+                        size="small"
+                        controls-position="right"
+                      />
+                      <span class="muted">/ {{ a.fullScore }} 分</span>
+                    </div>
+                    <div class="grade-row grade-comment">
+                      <span class="grade-label">教师评语</span>
+                      <el-input
+                        v-model="gradeForm[a.answerId].comment"
+                        type="textarea"
+                        :rows="2"
+                        maxlength="500"
+                        placeholder="可选（发布后学生可见）"
+                      />
+                    </div>
+                    <div class="grade-actions">
+                      <el-button
+                        type="primary"
+                        size="small"
+                        :loading="gradingId === a.answerId"
+                        @click="saveGrade(a)"
+                      >保存改分</el-button>
+                    </div>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </div>
+
           <div v-if="!subjectiveList.length" class="no-subjective">
             <CatArt variant="wave" :size="120" class="empty-cat" />
-            <p>这份答卷没有简答题，客观题已自动判分，无需人工批改。</p>
+            <p v-if="objectiveList.length">这份答卷全部是客观题，系统已自动判分；如需修正，在上方每题改分并点「保存改分」。</p>
+            <p v-else>这份答卷没有可批改的题目。</p>
           </div>
 
           <div v-for="a in subjectiveList" :key="a.answerId" class="grade-card" :class="{ done: a.gradeStatus === 3 }">
@@ -682,8 +782,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  fetchAllRecords, fetchClassAnalysis, fetchMyRecords, fetchPaper, fetchRecord, fetchScoreConsole, fetchUserBrief,
-  gradeAnswer, releaseScore, withdrawScore, type ClassAnalysisVO, type ScoreConsoleVO
+  fetchAllRecords, fetchClassAnalysis, fetchClassMembers, fetchMyRecords, fetchPaper, fetchRecord,
+  fetchScoreConsole, fetchUserBrief, gradeAnswer, releaseScore, withdrawScore,
+  type ClassAnalysisVO, type ScoreConsoleVO
 } from '@/api'
 import { useUserStore } from '@/stores/user'
 import CatArt from '@/components/CatArt.vue'
@@ -728,6 +829,7 @@ function rowKey(row: Pick<ScoreConsoleVO, 'examId' | 'classId'>) {
 const selectedRow = computed(
   () => consoleRows.value.find((r) => rowKey(r) === selectedKey.value) || null
 )
+const absentIds = computed<number[]>(() => selectedRow.value?.absentUserIds || [])
 
 type ExamGroup = {
   examId: number
@@ -736,7 +838,10 @@ type ExamGroup = {
   submitted: number
   members: number
   pending: number
+  absent: number
+  ended: boolean
   released: 'all' | 'some' | 'none'
+  releasedCount: number
   classNames: string
 }
 const examGroups = computed<ExamGroup[]>(() => {
@@ -753,16 +858,18 @@ const examGroups = computed<ExamGroup[]>(() => {
     const submitted = g.rows.reduce((s, r) => s + (r.submittedCount || 0), 0)
     const members = g.rows.reduce((s, r) => s + (r.memberCount || 0), 0)
     const pending = g.rows.reduce((s, r) => s + (r.pendingReviewCount || 0), 0)
-    const withSubmit = g.rows.filter((r) => r.submittedCount > 0)
-    const releasedCount = withSubmit.filter((r) => r.scoreReleased === 1).length
+    const absent = g.rows.reduce((s, r) => s + (r.absentCount || 0), 0)
+    // 考试时间是整张试卷共享的：只要有班级还没截止，就还没进入可发布状态
+    const ended = g.rows.length > 0 && g.rows.every((r) => !!r.ended)
+    const releasedCount = g.rows.filter((r) => r.scoreReleased === 1).length
     const released: ExamGroup['released'] =
-      withSubmit.length > 0 && releasedCount === withSubmit.length
+      g.rows.length > 0 && releasedCount === g.rows.length
         ? 'all'
         : releasedCount > 0
           ? 'some'
           : 'none'
     const classNames = g.rows.map((r) => r.className || `班级 #${r.classId}`).join('、')
-    return { ...g, submitted, members, pending, released, classNames }
+    return { ...g, submitted, members, pending, absent, ended, released, releasedCount, classNames }
   })
 })
 const detailExam = computed(() => examGroups.value.find((g) => g.examId === detailExamId.value) || null)
@@ -781,10 +888,14 @@ const anaClassOptions = computed(() =>
 )
 
 function classStatusLabel(row: ScoreConsoleVO) {
-  if (row.submittedCount === 0) return '暂无答卷'
+  if (row.scoreReleased === 1) {
+    return row.absentCount ? `已发布 · 缺考 ${row.absentCount}` : '已发布'
+  }
   if (row.pendingReviewCount > 0) return `待批改 ${row.pendingReviewCount} 题`
-  if (row.scoreReleased === 1) return '已批改 · 已发布'
-  return '已批改 · 待发布'
+  if (!row.ended) return row.submittedCount > 0 ? `进行中 · 交 ${row.submittedCount}/${row.memberCount}` : '进行中'
+  if (row.submittedCount === 0) return '全部缺考'
+  if (row.absentCount) return `待发布 · 缺考 ${row.absentCount}`
+  return '待发布'
 }
 
 const queuePendingRecords = computed(
@@ -935,6 +1046,9 @@ const pendingCount = computed(() => rows.value.filter((r) => r.submitStatus !== 
 const subjectiveList = computed<any[]>(() =>
   (gradeDetail.value?.answers || []).filter((a: any) => a.type === 1)
 )
+const objectiveList = computed<any[]>(() =>
+  (gradeDetail.value?.answers || []).filter((a: any) => a.type !== 1)
+)
 const pendingSubjective = computed<any[]>(() =>
   subjectiveList.value.filter((a: any) => a.gradeStatus !== 3 && (a.answer || '').trim() !== '')
 )
@@ -955,6 +1069,31 @@ const nameCache = ref<Record<number, string>>({})
 function nameOf(userId?: number) {
   if (!userId) return '—'
   return nameCache.value[userId] || `#${userId}`
+}
+
+/** 班级成员名单缓存（classId -> userId -> 姓名/学号），用于缺考名单显示姓名与学号 */
+const classMembers = ref<Record<number, Record<number, { name?: string; identifier?: string }>>>({})
+async function loadClassMembers(classId?: number) {
+  if (!classId || classMembers.value[classId]) return
+  try {
+    const res = await fetchClassMembers(classId)
+    const map: Record<number, { name?: string; identifier?: string }> = {}
+    const nextNames = { ...nameCache.value }
+    for (const m of res.data.data || []) {
+      map[m.userId] = { name: m.name, identifier: m.identifier }
+      if (m.name) nextNames[m.userId] = m.name
+    }
+    classMembers.value = { ...classMembers.value, [classId]: map }
+    nameCache.value = nextNames
+  } catch {
+    /* 名单拉取失败时回退为 nameOf / 不显示学号 */
+  }
+}
+function memberNameOf(userId: number) {
+  return classMembers.value[selectedRow.value?.classId || 0]?.[userId]?.name || nameOf(userId)
+}
+function memberIdentifierOf(userId: number) {
+  return classMembers.value[selectedRow.value?.classId || 0]?.[userId]?.identifier || ''
 }
 
 async function loadNames() {
@@ -1023,6 +1162,7 @@ async function loadConsole(opts: { keepPage?: boolean } = {}) {
     syncAnalysisSelection()
     const sel = selectedRow.value
     examIdFilter.value = sel ? String(sel.examId) : ''
+    if (sel) loadClassMembers(sel.classId)
     if (sel && !opts.keepPage) pageNum.value = 1
     if (sel) {
       await reload()
@@ -1058,12 +1198,13 @@ async function reload() {
       total.value = res.data.data.total || 0
       loadNames()
     } else {
-      // 学生端统计只按「已发布」的答卷算，未发布的不计入、不露分
+      // 学生端统计只按「已发布」的已交卷记录算；缺考占位不参与已发布成绩数/最高分/平均分
       const list = await fetchMyRecords()
       rows.value = list.data.data || []
-      const scores = rows.value.map((r: any) => Number(r.score) || 0)
+      const valid = rows.value.filter((r: any) => !r.absent)
+      const scores = valid.map((r: any) => Number(r.score) || 0)
       stats.value = {
-        submitted: rows.value.length,
+        submitted: valid.length,
         bestScore: scores.length ? Math.max(...scores) : 0,
         avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : 0
       }
@@ -1098,6 +1239,7 @@ function enterExam(examId: number) {
     selectedKey.value = rowKey(target)
     pageNum.value = 1
     examIdFilter.value = String(target.examId)
+    loadClassMembers(target.classId)
     reload()
   }
   nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
@@ -1114,6 +1256,7 @@ function selectClass(row: ScoreConsoleVO) {
   selectedKey.value = key
   pageNum.value = 1
   examIdFilter.value = String(row.examId)
+  loadClassMembers(row.classId)
   reload()
 }
 
@@ -1190,9 +1333,17 @@ async function onRelease(row: ScoreConsoleVO) {
     ElMessage.warning(`还有 ${row.pendingReviewCount} 道主观题待复核，先批改完才能发布成绩`)
     return
   }
+  if (!row.ended) {
+    ElMessage.warning('考试还没到截止时间，到点自动截止或先点「结束考试」收卷后才能发布成绩')
+    return
+  }
+  const absent = row.absentCount || 0
+  const absentNote = absent > 0
+    ? `\n截止时未交卷的 ${absent} 人将按「缺考」处理（不计入平均分/及格率/优秀率/分数段，学生端显示缺考）。`
+    : ''
   try {
     await ElMessageBox.confirm(
-      `确认把《${row.examName}》的成绩发布给「${row.className || '班级 #' + row.classId}」？\n发布后该班已交卷（${row.submittedCount} 人）的学生会立刻看到分数与评语，并收到站内消息。`,
+      `确认把《${row.examName}》的成绩发布给「${row.className || '班级 #' + row.classId}」？${absentNote}\n发布后该班已交卷（${row.submittedCount} 人）的学生会立刻看到分数与评语，并收到站内消息。`,
       '发布成绩',
       { type: 'warning', confirmButtonText: '发布成绩' }
     )
@@ -1203,7 +1354,7 @@ async function onRelease(row: ScoreConsoleVO) {
   releasingKey.value = key
   try {
     await releaseScore({ examId: row.examId, classId: row.classId })
-    ElMessage.success('成绩已发布，已通知该班学生')
+    ElMessage.success('成绩已发布，已通知该班已交卷学生')
     await loadConsole({ keepPage: true })
   } catch {
     /* 拦截器已提示 */
@@ -1236,17 +1387,18 @@ async function onWithdraw(row: ScoreConsoleVO) {
 }
 
 async function open(row: any) {
+  if (!row || row.absent || !row.recordId) return
   const res = await fetchRecord(row.recordId)
   detail.value = res.data.data
   drawer.value = true
 }
 
 function fillGradeForm(d: any) {
-  // 清空旧表单
+  // 清空旧表单（主观题与客观题都可改分）
   Object.keys(gradeForm).forEach((k) => delete gradeForm[k])
-  for (const a of (d?.answers || []).filter((x: any) => x.type === 1)) {
+  for (const a of d?.answers || []) {
     gradeForm[a.answerId] = {
-      score: a.teacherScore != null ? a.teacherScore : undefined,
+      score: a.teacherScore != null ? a.teacherScore : (a.score != null ? a.score : undefined),
       comment: a.teacherComment || ''
     }
   }
@@ -1277,7 +1429,7 @@ function adoptAi(a: any) {
 async function saveGrade(a: any, goNext = false) {
   const form = gradeForm[a.answerId]
   if (!form || form.score == null) {
-    ElMessage.warning('请填写终评分（0 ~ 满分）')
+    ElMessage.warning(a.type === 1 ? '请填写终评分（0 ~ 满分）' : '请填写改分（0 ~ 满分）')
     return
   }
   const recordId = gradeDetail.value?.recordId
@@ -1286,7 +1438,7 @@ async function saveGrade(a: any, goNext = false) {
     const res = await gradeAnswer({ answerId: a.answerId, score: form.score, comment: form.comment })
     gradeDetail.value = res.data.data
     fillGradeForm(gradeDetail.value)
-    ElMessage.success('已保存批改')
+    ElMessage.success(a.type === 1 ? '已保存批改' : '已保存改分，总分与统计已更新')
     if (goNext && pendingSubjective.value.length > 0) {
       ElMessage.info(`本份还有 ${pendingSubjective.value.length} 题待批改`)
       await loadConsole({ keepPage: true })
@@ -1560,6 +1712,32 @@ onMounted(() => {
   display: block;
   margin-top: 4px;
   color: #64685e;
+}
+
+.obj-section {
+  margin-bottom: 14px;
+}
+
+.obj-section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.obj-section-title {
+  font-family: var(--kx-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #2f4a3f;
+}
+
+.obj-section-tip {
+  font-size: 12px;
+  color: #8b8a7e;
+  line-height: 1.5;
 }
 
 .grade-card {
@@ -1965,6 +2143,11 @@ onMounted(() => {
   color: #2f4a3f;
 }
 
+.bind-absent {
+  color: #8a6a3d;
+  font-weight: 600;
+}
+
 .bind-actions {
   display: flex;
   align-items: center;
@@ -2098,6 +2281,71 @@ onMounted(() => {
 .queue-count.done {
   color: #2f6b4f;
   font-weight: 600;
+}
+
+.queue-hint {
+  font-size: 11.5px;
+  color: #8a6a3d;
+}
+
+.absent-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed #d8cfbc;
+}
+
+.absent-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.absent-head h4 {
+  margin: 0;
+  font-family: var(--kx-serif);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #2f4a3f;
+}
+
+.absent-head span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #8b8a7e;
+}
+
+.absent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.absent-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #565b50;
+}
+
+.absent-name {
+  font-weight: 600;
+  color: #262b27;
+}
+
+.absent-id {
+  font-size: 11.5px;
+  color: #8b8a7e;
+}
+
+.absent-cell {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8a6a3d;
 }
 
 .queue-list {

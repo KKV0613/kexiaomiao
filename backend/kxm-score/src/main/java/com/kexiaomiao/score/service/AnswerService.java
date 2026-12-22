@@ -507,7 +507,34 @@ public class AnswerService {
                 new LambdaQueryWrapper<ExamExaminationRecord>()
                         .eq(ExamExaminationRecord::getUserId, userId)
                         .orderByDesc(ExamExaminationRecord::getId));
-        return myRecordsWithRelease(records);
+        List<RecordVO> out = new ArrayList<>(myRecordsWithRelease(records));
+        // 缺考合成：所在班级已发布成绩 + 考试已截止 + 自己没有任何已交卷记录 → 补一条「缺考」占位
+        Set<Long> submittedExamIds = records.stream()
+                .filter(r -> r.getSubmitStatus() != null && r.getSubmitStatus() == 1)
+                .map(ExamExaminationRecord::getExaminationId)
+                .collect(java.util.stream.Collectors.toSet());
+        LocalDateTime now = LocalDateTime.now();
+        Set<Long> added = new HashSet<>();
+        for (ScoreConsoleBindingDTO b : examGateway.studentReleased(userId)) {
+            if (b.getExamId() == null || submittedExamIds.contains(b.getExamId()) || added.contains(b.getExamId())) {
+                continue;
+            }
+            if (b.getEndTime() == null || now.isBefore(b.getEndTime())) {
+                continue;
+            }
+            RecordVO vo = new RecordVO();
+            vo.setUserId(userId);
+            vo.setExamId(b.getExamId());
+            vo.setCourseId(b.getCourseId());
+            vo.setExamName(b.getExamName());
+            vo.setSubmitStatus(0);
+            vo.setScoreReleased(true);
+            vo.setAbsent(true);
+            vo.setEndTime(b.getEndTime());
+            out.add(vo);
+            added.add(b.getExamId());
+        }
+        return out;
     }
 
     /**
@@ -561,7 +588,9 @@ public class AnswerService {
 
     /** 成绩管理：教师/管理员分页查看全部交卷记录（可按试卷 + 班级过滤） */
     public PageResult<RecordVO> pageAllRecords(long pageNum, long pageSize, Long examId, Long classId) {
+        // 队列只列已交卷的答卷；截止后仍未交卷的成员统一在缺考名单里展示，避免同一个人既「作答中」又「缺考」
         LambdaQueryWrapper<ExamExaminationRecord> w = new LambdaQueryWrapper<>();
+        w.eq(ExamExaminationRecord::getSubmitStatus, 1);
         if (examId != null) {
             w.eq(ExamExaminationRecord::getExaminationId, examId);
         }
@@ -1122,7 +1151,7 @@ public class AnswerService {
 
     // ------------------------------------------------------------ R5-3 阅卷与发布成绩
 
-    /** 教师终评一道主观题：写教师评分/评语并重算整卷得分；返回刷新后的答卷详情（教师视角） */
+    /** 教师终评/改分一道题（主观题可终评，客观题也可人工修正分数）：写教师评分/评语并重算整卷得分；返回刷新后的答卷详情 */
     @Transactional(rollbackFor = Exception.class)
     public RecordDetailVO grade(GradeRequest req) {
         if (req == null || req.getAnswerId() == null) {
@@ -1133,9 +1162,6 @@ public class AnswerService {
             throw BizException.of("答案记录不存在");
         }
         int type = a.getType() == null ? 0 : a.getType();
-        if (type != QuestionType.SHORT_ANSWER) {
-            throw BizException.of("客观题由系统自动判分，只有简答题需要教师终评");
-        }
         ExamExaminationRecord record = recordMapper.selectById(a.getExamRecordId());
         if (record == null) {
             throw BizException.of("答卷不存在");
@@ -1244,13 +1270,27 @@ public class AnswerService {
                 .in(ExamExaminationRecord::getExaminationId, examIds)
                 .eq(ExamExaminationRecord::getSubmitStatus, 1));
         List<ScoreConsoleVO> out = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
         for (ScoreConsoleBindingDTO b : binds) {
             List<Long> members = b.getMemberUserIds() == null ? List.of() : b.getMemberUserIds();
             Set<Long> memberSet = new HashSet<>(members);
-            List<Long> recordIds = submitted.stream()
+            List<ExamExaminationRecord> bindingRecords = submitted.stream()
                     .filter(r -> Objects.equals(r.getExaminationId(), b.getExamId()) && memberSet.contains(r.getUserId()))
-                    .map(ExamExaminationRecord::getId)
                     .toList();
+            List<Long> recordIds = bindingRecords.stream().map(ExamExaminationRecord::getId).toList();
+            boolean ended = b.getEndTime() != null && !now.isBefore(b.getEndTime());
+            List<Long> absentUserIds = new ArrayList<>();
+            if (ended) {
+                Set<Long> submittedUsers = new HashSet<>();
+                for (ExamExaminationRecord r : bindingRecords) {
+                    submittedUsers.add(r.getUserId());
+                }
+                for (Long uid : members) {
+                    if (uid != null && !submittedUsers.contains(uid)) {
+                        absentUserIds.add(uid);
+                    }
+                }
+            }
             ScoreConsoleVO vo = new ScoreConsoleVO();
             vo.setBindingId(b.getBindingId());
             vo.setExamId(b.getExamId());
@@ -1259,12 +1299,15 @@ public class AnswerService {
             vo.setClassId(b.getClassId());
             vo.setClassName(b.getClassName());
             vo.setMemberCount(members.size());
-            vo.setSubmittedCount(recordIds.size());
+            vo.setSubmittedCount(bindingRecords.size());
             vo.setPendingReviewCount((int) countPendingSubjective(recordIds));
             vo.setScoreReleased(b.getScoreReleased() == null ? 0 : b.getScoreReleased());
             vo.setScoreReleaseTime(b.getScoreReleaseTime());
             vo.setStartTime(b.getStartTime());
             vo.setEndTime(b.getEndTime());
+            vo.setEnded(ended);
+            vo.setAbsentUserIds(absentUserIds);
+            vo.setAbsentCount(absentUserIds.size());
             out.add(vo);
         }
         out.sort(Comparator.comparing(ScoreConsoleVO::getExamId, Comparator.reverseOrder())
@@ -1321,6 +1364,21 @@ public class AnswerService {
         vo.setTotalScore(totalScore);
         vo.setMemberCount(members.size());
         vo.setSubmittedCount(submitted.size());
+        boolean analysisEnded = (exam != null && exam.getEndTime() != null && !LocalDateTime.now().isBefore(exam.getEndTime()))
+                || (binding.getEndTime() != null && !LocalDateTime.now().isBefore(binding.getEndTime()));
+        int absentCount = 0;
+        if (analysisEnded) {
+            Set<Long> submittedUsers = new HashSet<>();
+            for (ExamExaminationRecord r : submitted) {
+                submittedUsers.add(r.getUserId());
+            }
+            for (Long uid : members) {
+                if (uid != null && !submittedUsers.contains(uid)) {
+                    absentCount++;
+                }
+            }
+        }
+        vo.setAbsentCount(absentCount);
 
         List<Long> recordIds = submitted.stream().map(ExamExaminationRecord::getId).toList();
         List<ExamAnswer> answers = recordIds.isEmpty() ? List.of()
@@ -1426,6 +1484,16 @@ public class AnswerService {
         if (binding.getScoreReleased() != null && binding.getScoreReleased() == 1) {
             return;
         }
+        // 发布门槛：必须先进入「已截止」（到点自动截止，或无截止时间/提前收卷由老师点结束考试），
+        // 截止后未交卷的成员自动按缺考处理，不阻塞发布；已交卷的主观题必须全部批改完。
+        LocalDateTime now = LocalDateTime.now();
+        if (binding.getEndTime() == null) {
+            throw BizException.of("这张试卷还没有截止时间，请先点「结束考试」收卷，再发布成绩");
+        }
+        if (now.isBefore(binding.getEndTime())) {
+            throw BizException.of("考试还没到截止时间（" + binding.getEndTime().format(TIME_FMT)
+                    + "），到点自动截止后才能发布成绩；如需提前收卷请点「结束考试」");
+        }
         List<Long> members = binding.getMemberUserIds() == null ? List.of() : binding.getMemberUserIds();
         if (members.isEmpty()) {
             throw BizException.of("这个班还没有加入学生，暂时不用发布成绩");
@@ -1437,12 +1505,12 @@ public class AnswerService {
                 .filter(r -> memberSet.contains(r.getUserId()))
                 .toList();
         if (submitted.isEmpty()) {
-            throw BizException.of("这个班还没有学生交卷，暂时不能发布成绩");
+            throw BizException.of("这个班还没有学生交卷，全部缺考，暂时不能发布成绩");
         }
         List<Long> recordIds = submitted.stream().map(ExamExaminationRecord::getId).toList();
         long pending = countPendingSubjective(recordIds);
         if (pending > 0) {
-            throw BizException.of("还有 " + pending + " 份主观题待复核，批改完才能发布成绩");
+            throw BizException.of("还有 " + pending + " 道主观题待复核，批改完才能发布成绩");
         }
         int n = scoreConsoleMapper.updateRelease(req.getExamId(), req.getClassId(), 1, LocalDateTime.now());
         if (n <= 0) {

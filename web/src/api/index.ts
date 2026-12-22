@@ -216,6 +216,13 @@ export function publishPaper(
   return request.post<never, { data: { code: number; data: any } }>(`/exam/paper/${id}/publish`, data)
 }
 
+/** 老师提前收卷：把整张试卷（所有班级）的截止时间设为当前时间 */
+export function closePaperEarly(id: number | string) {
+  return request.post<never, { data: { code: number; data: { examId: number; endTime: string; alreadyClosed?: boolean } } }>(
+    `/exam/paper/${id}/close`
+  )
+}
+
 /** R3 撤回某班：仅当该班还没有人开考 */
 export function recallPaper(id: number | string, classId: number | string) {
   return request.post<never, { data: { code: number; data: any } }>(`/exam/paper/${id}/recall`, { classId })
@@ -279,6 +286,12 @@ export interface ScoreConsoleVO {
   scoreReleaseTime?: string | null
   startTime?: string | null
   endTime?: string | null
+  /** 是否已截止（有截止时间且当前时间已过） */
+  ended?: boolean
+  /** 已截止仍未交卷的缺考人数（未截止为 0） */
+  absentCount?: number
+  /** 缺考成员 userId 列表 */
+  absentUserIds?: number[]
 }
 
 /** 教师/管理员：成绩发布台（试卷 × 班级） */
@@ -312,6 +325,8 @@ export interface ClassAnalysisVO {
   totalScore: number
   memberCount: number
   submittedCount: number
+  /** 缺考人数（已截止仍未交卷，不计入平均分/及格率/优秀率/分数段） */
+  absentCount?: number
   submitRate: number
   avgScore: number
   avgRate: number

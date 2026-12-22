@@ -79,6 +79,20 @@ public class ExamGateway {
         }
     }
 
+    /** 学生端：该生所在班级已发布成绩的试卷绑定；失败按空处理（学生端成绩接口不因它整体失败） */
+    public List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO> studentReleased(Long userId) {
+        if (userId == null) {
+            return Collections.emptyList();
+        }
+        try {
+            Result<List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO>> r = examClient.studentReleased(userId);
+            return r == null || r.getData() == null ? Collections.emptyList() : r.getData();
+        } catch (Exception e) {
+            log.warn("调用测验服务取学生已发布绑定失败 userId={} : {}", userId, e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
     /** 批量取试卷（成绩列表显示试卷名，一次调用解决，避免 N+1） */
     public Map<Long, ExamInnerDTO> batch(List<Long> examIds) {
         if (examIds == null || examIds.isEmpty()) {

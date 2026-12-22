@@ -78,6 +78,12 @@ public class InnerExamController {
         return Result.ok(paperService.scoreConsole(teacherId, admin));
     }
 
+    /** 学生端：该生所在班级已发布成绩的试卷绑定（kxm-score 用来合成缺考记录） */
+    @GetMapping("/student-released")
+    public Result<List<com.kexiaomiao.exam.dto.ScoreConsoleBindingVO>> studentReleased(@RequestParam("userId") Long userId) {
+        return Result.ok(paperService.studentReleasedBindings(userId));
+    }
+
     /** 题目是否被任意未删除试卷（草稿/已发布）引用：题库服务改/删题目前的保护检查 */
     @GetMapping("/subject-referenced")
     public Result<Boolean> subjectReferenced(@RequestParam int type, @RequestParam Long id) {

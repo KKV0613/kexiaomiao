@@ -34,6 +34,10 @@ public interface ExamClient {
     @PostMapping("/batch")
     Result<List<ExamInnerDTO>> batch(@RequestBody List<Long> ids);
 
+    /** 学生端：该生所在班级已发布成绩的试卷绑定（用于合成缺考记录） */
+    @GetMapping("/student-released")
+    Result<List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO>> studentReleased(@RequestParam("userId") Long userId);
+
     /** R5-3 成绩发布台：教师所教班级的试卷×班级绑定（管理员看全部） */
     @GetMapping("/score-console")
     Result<List<com.kexiaomiao.score.dto.ScoreConsoleBindingDTO>> scoreConsole(@RequestParam("teacherId") Long teacherId,
